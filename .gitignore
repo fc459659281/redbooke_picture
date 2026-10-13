@@ -1,0 +1,20 @@
+# 运行产物：每个 run 目录都带抓来的第三方图片素材（品牌 logo、产品图，
+# 以及代言人肖像——肖像授权见 docs/设计决策.md 第三节），不入库。
+runs/
+
+# 手工整理/导出的素材与成品图，同上
+picture/
+output_images/
+
+# 与本项目无关的杂项（双色球预测脚本与开奖数据等）
+add_pic.py
+ssq_history_all.csv
+snot.py
+
+# Python
+__pycache__/
+*.pyc
+
+# 编辑器 / 工具配置
+.idea/
+.claude/

@@ -1,0 +1,827 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+    <meta charset="UTF-8">
+    <title>小红书商业模板-珀莱雅品牌版</title>
+    <link href="https://fonts.loli.net/css2?family=Noto+Serif+SC:wght@400;600;900&amp;family=Noto+Sans+SC:wght@300;400;500&amp;display=swap" rel="stylesheet">
+    <!-- 引入 html2canvas 用于导出图片 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+
+    <style>
+        :root {
+            --bg-color: #F5F5F5;      
+            --box-bg: #FFFFFF;        
+            --theme-color: #000000;   /* 黑色 */
+            --accent-color: #000000;  /* 黑色 */  
+            --font-head: 'Noto Serif SC', serif; 
+            --font-body: 'Noto Sans SC', sans-serif;
+            --toolbar-width: 70px;    /* 工具栏宽度 */
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            background-color: #333;
+            display: flex;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 40px;
+            padding: 50px;
+            padding-left: calc(50px + var(--toolbar-width) + 20px); /* 为左侧工具栏留出空间 */
+            font-family: var(--font-body);
+        }
+
+        .slide {
+            width: 600px;
+            height: 800px;
+            background-color: var(--bg-color);
+            position: relative;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+        }
+
+        /* =========================================
+           封面样式
+           ========================================= */
+        .slide-cover {
+            padding: 0;
+            background: linear-gradient(180deg, #f5f5f5 0%, #edeae4 100%);
+            align-items: center;
+            text-align: center;
+            justify-content: space-between;
+        }
+
+        /* 新封面样式 - 参考HERA排版 */
+        .cover-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 30px 40px 20px 40px;
+            width: 100%;
+            flex-shrink: 0; /* 防止头部被压缩 */
+        }
+
+        .cover-header-left {
+            font-family: var(--font-body);
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--theme-color);
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            border-bottom: 3px double var(--accent-color);
+            padding-bottom: 5px;
+        }
+
+        .cover-header-right {
+            font-family: var(--font-body);
+            font-size: 14px;
+            font-weight: 500;
+            color: var(--theme-color);
+            letter-spacing: 1px;
+        }
+
+        .cover-main-title-area {
+            padding: 5px 40px 10px 40px;
+            width: 100%;
+            flex-shrink: 0; /* 防止标题被压缩 */
+        }
+
+        .cover-main-title {
+            font-family: var(--font-head);
+            font-size: 58px;
+            font-weight: 900;
+            color: var(--theme-color);
+            line-height: 1.15;
+            letter-spacing: 4px;
+            margin: 0;
+            text-align: center;
+        }
+
+        /* =========================================
+           封面Logo区域 - 无边框，与背景融合
+           ========================================= */
+        .cover-brand-bar {
+            width: calc(100% - 80px);
+            margin: 0 40px;
+            height: 120px;                    /* 固定高度 */
+            max-height: 120px;
+            /* 移除边框 */
+            border: none;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: transparent;            /* 透明背景，与页面融合 */
+            border-radius: 0;                   /* 移除圆角 */
+            flex-shrink: 0; /* 防止Logo区域被压缩 */
+        }
+
+        .cover-brand-bar img {
+            max-width: 90%;                   /* 最大宽度90%，留白 */
+            max-height: 90%;                  /* 最大高度90%，留白 */
+            width: auto;                      /* 宽度自动 */
+            height: auto;                     /* 高度自动 */
+            object-fit: contain;              /* 按比例缩放，保持完整 */
+            display: block;
+            transition: transform 0.3s ease;  /* 悬停效果 */
+        }
+
+        .cover-brand-bar img:hover {
+            transform: scale(1.05);           /* 悬停轻微放大 */
+        }
+
+        /* 【修改处】图片区域样式调整 */
+        .cover-image-section {
+            flex-grow: 1; /* 占据剩余所有空间 */
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 10px 30px;
+            width: 100%;
+            min-height: 0; /* 允许flex子项缩小 */
+        }
+
+        .cover-image-wrapper {
+            width: 100%;
+            height: 100%;
+            /* 【修改处】移除最大高度限制，让它填满父容器 */
+            /* max-height: 420px;  <-- 已删除 */
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* 封面图片框 - 无边框 */
+        .cover-image-box {
+            flex: 1;
+            height: 100%;
+            /* 移除边框 */
+            border: none;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: transparent;          /* 透明背景 */
+        }
+
+        .cover-image-box img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+            border-radius: 4px;               /* 保留轻微圆角让图片更柔和 */
+        }
+
+        /* 【修改处】底部导航栏已删除，此处样式保留但不再使用 */
+        /* .cover-nav-bar { ... } */
+
+        .tag-corner {
+            position: absolute;
+            top: 30px;
+            left: 30px;
+            background: #000;
+            color: #fff;
+            font-family: var(--font-body);
+            font-size: 11px;
+            font-weight: 500;
+            padding: 4px 10px;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+        }
+
+        .cover-top-section {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 25px;
+            margin-top: 10px;
+        }
+
+        .cover-quote {
+            font-family: var(--font-head);
+            font-size: 14px;
+            color: var(--accent-color);
+            letter-spacing: 3px;
+            font-weight: 600;
+            position: relative;
+        }
+        .cover-quote::after {
+            content: '';
+            display: block;
+            width: 20px;
+            height: 1px;
+            background: #000000;
+            margin: 10px auto 0;
+        }
+
+        .cover-main-title {
+            font-family: var(--font-head);
+            font-size: 54px;
+            font-weight: 900;
+            color: var(--theme-color);
+            line-height: 1.2;
+            letter-spacing: 2px;
+        }
+
+        .cover-center-visual {
+            flex-grow: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            padding: 10px 0;
+        }
+
+        .visual-card {
+            width: 420px;
+            height: 280px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: transparent;
+            border: none;
+            box-shadow: none;
+        }
+
+        .visual-card img {
+            width: 100%;
+            height: auto;
+            max-height: 100%;
+            object-fit: contain;
+            filter: drop-shadow(0 8px 20px rgba(0,0,0,0.12));
+        }
+
+        .cover-bottom-section {
+            width: 100%;
+            border-top: 1px solid rgba(0, 0, 0, 0.1);
+            padding-top: 30px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .hook-title {
+            font-family: var(--font-head);
+            font-size: 22px;
+            color: var(--theme-color);
+            font-weight: 700;
+            line-height: 1.6;
+            letter-spacing: 1px;
+        }
+
+        .author-sign {
+            font-family: var(--font-body);
+            font-size: 12px;
+            color: #888;
+            letter-spacing: 2px;
+            margin-top: 10px;
+        }
+        .author-sign span {
+            color: var(--theme-color);
+            font-weight: bold;
+        }
+
+        /* =========================================
+           其他页面通用样式
+           ========================================= */
+        .header { height: 75px; background: #fff; display: flex; justify-content: space-between; align-items: center; padding: 0 35px; border-bottom: 3px solid var(--theme-color); flex-shrink: 0; }
+        .header-title { font-family: var(--font-head); font-size: 22px; font-weight: 900; color: var(--theme-color); display: flex; align-items: center; }
+        .header-title::before { content: ''; width: 8px; height: 8px; background: var(--accent-color); margin-right: 12px; transform: rotate(45deg); }
+        .page-num { font-family: var(--font-head); font-size: 18px; color: #ccc; font-weight: bold; }
+        .content { padding: 30px 35px; flex-grow: 1; display: flex; flex-direction: column; }
+        
+        /* 通用图片框 - 无边框，与背景融合 */
+        .box-4-3 { 
+            width: 100%; 
+            aspect-ratio: 4 / 3; 
+            background-color: transparent;    /* 透明背景 */
+            /* 移除边框 */
+            border: none;
+            display: flex; 
+            align-items: center; 
+            justify-content: center; 
+            overflow: hidden; 
+            border-radius: 4px;               /* 保留轻微圆角 */
+            position: relative; 
+        }
+        
+        .box-4-3 img { 
+            width: 100%; 
+            height: 100%; 
+            object-fit: cover !important; 
+            padding: 0 !important; 
+            display: block; 
+        }
+
+        .story-container { display: flex; flex-direction: column; height: 100%; gap: 15px; overflow: hidden; }
+        .story-image-section { width: 100%; height: 60%; }
+        
+        /* 故事页面图片框 - 无边框 */
+        .story-image-section .box-4-3 { 
+            width: 100%; 
+            height: 100%; 
+            aspect-ratio: 3/4; 
+            max-height: 100%; 
+            box-shadow: none;
+            border: none;
+            background: transparent;
+        }
+        
+        .story-image-section .box-4-3 img { 
+            width: 100%; 
+            height: 100%; 
+            object-fit: cover; 
+            object-position: top center; 
+            border-radius: 4px;
+        }
+        
+        .story-text-section { 
+            width: 100%; 
+            height: auto; 
+            max-height: 38%; 
+            background: #fff; 
+            border: 2px solid #e0e0e0; 
+            padding: 12px 15px; 
+            overflow-y: auto; 
+            box-sizing: border-box;
+            flex-shrink: 0;
+        }
+        
+        .story-text-box { 
+            font-size: 14px; 
+            line-height: 1.6; 
+            font-weight: 400; 
+            color: #444; 
+            text-align: justify; 
+            font-family: var(--font-body); 
+            width: 100%; 
+            height: auto; 
+            overflow-wrap: break-word;
+            word-wrap: break-word;
+        }
+        .story-quote { display: none; }
+
+        /* 发展历程 */
+        .history-container { position: relative; height: 100%; display: flex; flex-direction: column; justify-content: space-between; }
+        .history-line-through { position: absolute; left: 7px; top: 10px; bottom: 10px; width: 2px; background-color: #ddd; z-index: 0; }
+        .history-node { position: relative; padding-left: 30px; z-index: 1; }
+        .history-dot { position: absolute; left: 0; top: 6px; width: 16px; height: 16px; background: var(--bg-color); border: 3px solid var(--accent-color); border-radius: 50%; }
+        .h-year { font-size: 20px; font-weight: 900; color: var(--theme-color); line-height: 1.2; }
+        .h-title { font-size: 15px; font-weight: bold; color: var(--accent-color); margin-bottom: 5px; }
+        .h-desc { font-size: 14px; color: #444; margin-bottom: 8px; text-align: justify; }
+        
+        /* 发展历程图片框 - 无边框 */
+        .h-img-wrapper { 
+            width: 200px; 
+            margin-top: 5px; 
+            border: none;
+            background: transparent;
+        }
+        
+        .h-img-wrapper.box-4-3 {
+            border: none;
+            background: transparent;
+            box-shadow: none;
+        }
+
+        /* 品牌内核 & 产品展示 */
+        .core-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 25px; }
+        .core-item { margin-bottom: 20px; }
+        .core-title { color: var(--theme-color); font-weight: bold; font-size: 16px; margin-bottom: 6px; }
+        .core-text { font-size: 14px; color: #444; line-height: 1.6; text-align: justify; margin: 0; }
+        .grid-2x2 { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(2, 1fr); gap: 20px; height: 100%; }
+        .product-card { display: flex; flex-direction: column; height: 100%; }
+        .product-card .box-4-3 { flex-grow: 1; }
+        .item-label { text-align: center; font-size: 14px; color: var(--theme-color); margin-top: 10px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+        /* =========================================
+           编辑模式专用交互样式
+           ========================================= */
+        [contenteditable="true"] {
+            outline: none;
+            transition: all 0.3s ease;
+            cursor: text;
+        }
+        [contenteditable="true"]:hover {
+            background-color: rgba(197, 160, 101, 0.15);
+            box-shadow: 0 0 0 2px rgba(197, 160, 101, 0.5);
+            border-radius: 4px;
+        }
+        [contenteditable="true"]:focus {
+            background-color: #fff;
+            box-shadow: 0 0 0 2px var(--accent-color);
+            color: #000;
+        }
+        img.editable-img {
+            cursor: pointer;
+            transition: opacity 0.3s;
+        }
+        img.editable-img:hover {
+            opacity: 0.7;
+            /* 改为虚线轮廓提示可编辑，而不是实线边框 */
+            outline: 3px dashed var(--accent-color);
+            outline-offset: -3px;
+        }
+        
+        /* =========================================
+           竖版工具栏 - 固定在页面左侧外部
+           ========================================= */
+        .editor-toolbar {
+            position: fixed;
+            left: 0;                    /* 紧贴左侧 */
+            top: 50%;                   /* 垂直居中 */
+            transform: translateY(-50%); /* 精确垂直居中 */
+            width: var(--toolbar-width); /* 窄宽度竖版 */
+            background: linear-gradient(180deg, #2c2c2c 0%, #1a1a1a 100%);
+            padding: 15px 10px;
+            border-radius: 0 12px 12px 0;  /* 右侧圆角 */
+            box-shadow: 4px 0 15px rgba(0,0,0,0.5);
+            z-index: 9999;
+            display: flex;
+            flex-direction: column;     /* 垂直排列 */
+            gap: 12px;
+            align-items: center;
+            border: none;
+            border-right: 3px solid var(--accent-color); /* 右侧品牌色边框 */
+        }
+        
+        /* 工具栏标题 - 竖排文字 */
+        .editor-toolbar h3 {
+            font-size: 12px;
+            margin: 0 0 5px 0;
+            color: #fff;
+            writing-mode: vertical-rl;  /* 竖排文字 */
+            text-orientation: upright;   /* 文字直立 */
+            letter-spacing: 2px;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+        
+        /* 分隔线 */
+        .toolbar-divider {
+            width: 40%;
+            height: 1px;
+            background: rgba(255,255,255,0.2);
+            margin: 5px 0;
+        }
+        
+        /* 工具栏按钮 - 竖版样式 */
+        .editor-toolbar button {
+            background: transparent;
+            color: #fff;
+            border: 1px solid rgba(255,255,255,0.3);
+            padding: 12px 8px;
+            font-size: 11px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 500;
+            transition: all 0.3s ease;
+            writing-mode: vertical-rl;   /* 竖排文字 */
+            text-orientation: upright;    /* 文字直立 */
+            letter-spacing: 1px;
+            white-space: nowrap;
+            width: 100%;
+            min-height: 80px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        .editor-toolbar button:hover {
+            background: var(--theme-color);
+            border-color: var(--theme-color);
+            transform: translateX(3px);
+            box-shadow: 2px 0 8px rgba(197, 160, 101, 0.4);
+        }
+        
+        .editor-toolbar button.primary {
+            background: var(--accent-color);
+            border-color: var(--accent-color);
+            color: #000;
+            font-weight: 600;
+        }
+        
+        .editor-toolbar button.primary:hover {
+            background: #d4af37;
+            box-shadow: 2px 0 8px rgba(197, 160, 101, 0.5);
+        }
+        
+        /* 图标样式 */
+        .btn-icon {
+            font-size: 16px;
+            margin-bottom: 4px;
+            writing-mode: horizontal-tb; /* 表情保持横排 */
+        }
+        
+        /* 导出图片时隐藏工具栏 */
+        .html2canvas-container { display: none !important; }
+
+        /* 响应式调整 */
+        @media (max-width: 900px) {
+            body {
+                padding-left: 50px; /* 小屏幕时减少左侧padding */
+            }
+            .editor-toolbar {
+                width: 50px;
+                padding: 10px 5px;
+            }
+            .editor-toolbar h3 {
+                font-size: 10px;
+            }
+            .editor-toolbar button {
+                font-size: 10px;
+                min-height: 60px;
+                padding: 8px 4px;
+            }
+        }
+    </style>
+<base target="_blank">
+</head>
+<body>
+
+    <!-- 竖版编辑工具栏 - 固定在页面左侧外部 -->
+    <div class="editor-toolbar" id="toolbar">
+        <h3>编辑模式</h3>
+        <div class="toolbar-divider"></div>
+        <button onclick="exportHTML()">
+            <span class="btn-icon">💾</span>
+            导出HTML
+        </button>
+        <button class="primary" onclick="exportImages()">
+            <span class="btn-icon">📸</span>
+            导出图片
+        </button>
+    </div>
+
+    <!-- P1: 封面 -->
+    <div class="slide slide-cover">
+        <div class="cover-header">
+            <div class="cover-header-left" contenteditable="true" title="点击直接修改文字">国货之光</div>
+            <div class="cover-header-right" contenteditable="true" title="点击直接修改文字">品牌收藏夹</div>
+        </div>
+
+        <div class="cover-main-title-area">
+            <h1 class="cover-main-title" contenteditable="true" title="点击直接修改文字">每天认识一个品牌</h1>
+        </div>
+
+        <!-- Logo区域：无边框，与背景融合 -->
+        <div class="cover-brand-bar">
+            <img class="editable-img" src="https://www.proya.com/img/logo.png?abc=123" alt="珀莱雅品牌Logo" title="点击更换图片链接">
+        </div>
+
+        <div class="cover-image-section">
+            <div class="cover-image-wrapper">
+                <div class="cover-image-box">
+                    <img class="editable-img" src="https://img2.baidu.com/it/u=3137058768,761204502&amp;fm=253&amp;fmt=auto&amp;app=120&amp;f=JPEG?w=500&amp;h=862" alt="易烊千玺代言珀莱雅" title="点击更换图片链接">
+                </div>
+                <div class="cover-image-box">
+                    <img class="editable-img" src="https://img2.baidu.com/it/u=1826393841,1042027284&amp;fm=253&amp;fmt=auto&amp;app=120&amp;f=JPEG?w=500&amp;h=889" alt="刘亦菲代言珀莱雅" title="点击更换图片链接">
+                </div>
+            </div>
+        </div>
+
+        <!-- 【修改处】底部导航栏 (.cover-nav-bar) 已删除 -->
+    </div>
+
+    <!-- P2: 品牌大事件 -->
+    <div class="slide">
+        <div class="header">
+            <div class="header-title" contenteditable="true" title="点击直接修改文字">品牌大事件</div>
+            <div class="page-num" contenteditable="true" title="点击直接修改文字">01</div>
+        </div>
+        <div class="content">
+            <div class="story-container">
+                <div class="story-image-section">
+                    <div class="box-4-3">
+                        <img class="editable-img" src="https://img0.baidu.com/it/u=1410611701,2074779418&amp;fm=253&amp;fmt=auto&amp;app=120&amp;f=JPEG?w=500&amp;h=748" alt="珀莱雅官宣易烊千玺为全球代言人" title="点击更换图片链接">
+                    </div>
+                </div>
+                <div class="story-text-section">
+                    <div class="story-text-box" contenteditable="true" title="点击直接修改文字">2025年珀莱雅以全球代言人矩阵为核心战略，先后官宣刘亦菲（防晒全球代言人）、易烊千玺（品牌全球代言人/首位）、宋佳（护肤全球代言人）三大顶流，并辅以邝玲玲（灵感大使）、马柏全（青春大使）形成多维度明星布局，配合双抗精华、红宝石面霜等核心单品升级，实现品牌声量与销量双爆发，为冲击"全球化妆品行业前十"目标强势蓄能。</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- P3: 发展历程 -->
+    <div class="slide">
+        <div class="header">
+            <div class="header-title" contenteditable="true" title="点击直接修改文字">发展历程</div>
+            <div class="page-num" contenteditable="true" title="点击直接修改文字">02</div>
+        </div>
+        <div class="content">
+            <div class="history-container">
+                <div class="history-line-through"></div>
+                <div class="history-node">
+                    <div class="history-dot"></div>
+                    <div class="h-year" contenteditable="true" title="点击直接修改文字">2003年</div>
+                    <div class="h-title" contenteditable="true" title="点击直接修改文字">品牌创立</div>
+                    <p class="h-desc" contenteditable="true" title="点击直接修改文字">侯军呈在杭州创立珀莱雅品牌，以"海洋水动力"系列开启国货美妆新篇章。凭借"补水锁水活水"的科学护肤理念，迅速在市场上站稳脚跟。</p>
+                </div>
+                <div class="history-node">
+                    <div class="history-dot"></div>
+                    <div class="h-year" contenteditable="true" title="点击直接修改文字">2006-2015年</div>
+                    <div class="h-title" contenteditable="true" title="点击直接修改文字">明星代言与渠道扩张</div>
+                    <p class="h-desc" contenteditable="true" title="点击直接修改文字">2006年签约大S代言，品牌知名度大幅提升。2014年签约章子怡、佟丽娅等一线明星。2015年组建200人"胜肽实验室"，开启科技护肤研发之路。</p>
+                </div>
+                <div class="history-node">
+                    <div class="history-dot"></div>
+                    <div class="h-year" contenteditable="true" title="点击直接修改文字">2017-2023年</div>
+                    <div class="h-title" contenteditable="true" title="点击直接修改文字">大单品战略转型</div>
+                    <p class="h-desc" contenteditable="true" title="点击直接修改文字">推出红宝石精华、双抗精华等大单品，建立"早C晚A"护肤心智。2020年线上渠道占比超80%，2023年举办20周年战略大会，开启高质量发展新阶段。</p>
+                    <div class="h-img-wrapper box-4-3">
+                        <img class="editable-img" src="https://img0.baidu.com/it/u=3210511217,1952543611&amp;fm=253&amp;fmt=auto?w=521&amp;h=347" alt="珀莱雅20周年战略大会" title="点击更换图片链接">
+                    </div>
+                </div>
+                <div class="history-node">
+                    <div class="history-dot"></div>
+                    <div class="h-year" contenteditable="true" title="点击直接修改文字">2024-2025年</div>
+                    <div class="h-title" contenteditable="true" title="点击直接修改文字">百亿里程碑与全球化</div>
+                    <p class="h-desc" contenteditable="true" title="点击直接修改文字">2024年营收突破107.78亿元，成为首个百亿级国货美妆品牌。2025年官宣易烊千玺为全球代言人、刘亦菲为防晒全球代言人，启动"双十"计划，目标10年内跻身全球化妆品行业前十。</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- P4: 明星产品展示 (一) -->
+    <div class="slide">
+        <div class="header">
+            <div class="header-title" contenteditable="true" title="点击直接修改文字">明星产品展示 (一)</div>
+            <div class="page-num" contenteditable="true" title="点击直接修改文字">03</div>
+        </div>
+        <div class="content">
+            <div class="grid-2x2">
+                <div class="product-card">
+                    <div class="box-4-3"><img class="editable-img" src="https://www.proya.com/UploadImage/Product/2021042918330812.png" title="点击更换图片链接"></div>
+                    <div class="item-label" contenteditable="true" title="点击直接修改文字">珀莱雅红宝石淡纹紧致精华2.0</div>
+                </div>
+                <div class="product-card">
+                    <div class="box-4-3"><img class="editable-img" src="https://www.proya.com/UploadImage/Product/2021040110051611.png" title="点击更换图片链接"></div>
+                    <div class="item-label" contenteditable="true" title="点击直接修改文字">珀莱雅弹润透亮青春精华液 双抗精华2.0</div>
+                </div>
+                <div class="product-card">
+                    <div class="box-4-3"><img class="editable-img" src="https://www.proya.com/UploadImage/Product/2022112813272813.png" title="点击更换图片链接"></div>
+                    <div class="item-label" contenteditable="true" title="点击直接修改文字">珀莱雅赋能鲜颜淡纹紧致轻盈霜2.0</div>
+                </div>
+                <div class="product-card">
+                    <div class="box-4-3"><img class="editable-img" src="https://www.proya.com/UploadImage/Product/2021022216293611.png" title="点击更换图片链接"></div>
+                    <div class="item-label" contenteditable="true" title="点击直接修改文字">珀莱雅肌源修护优效精华液</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- P5: 明星产品展示 (二) -->
+    <div class="slide">
+        <div class="header">
+            <div class="header-title" contenteditable="true" title="点击直接修改文字">明星产品展示 (二)</div>
+            <div class="page-num" contenteditable="true" title="点击直接修改文字">04</div>
+        </div>
+        <div class="content">
+            <div class="grid-2x2">
+                <div class="product-card">
+                    <div class="box-4-3"><img class="editable-img" src="https://www.proya.com/UploadImage/Product/2022030717551511.jpg" title="点击更换图片链接"></div>
+                    <div class="item-label" contenteditable="true" title="点击直接修改文字">珀莱雅肌源修护优效精华霜</div>
+                </div>
+                <div class="product-card">
+                    <div class="box-4-3"><img class="editable-img" src="https://www.proya.com/UploadImage/Product/2025030415205124.jpg" title="点击更换图片链接"></div>
+                    <div class="item-label" contenteditable="true" title="点击直接修改文字">珀莱雅焕能保湿 洁面乳</div>
+                </div>
+                <div class="product-card">
+                    <div class="box-4-3"><img class="editable-img" src="https://www.proya.com/UploadImage/Product/2025030415185047.jpg" title="点击更换图片链接"></div>
+                    <div class="item-label" contenteditable="true" title="点击直接修改文字">珀莱雅焕能修护保湿 眼霜</div>
+                </div>
+                <div class="product-card">
+                    <div class="box-4-3"><img class="editable-img" src="https://www.proya.com/UploadImage/Product/20250304151627766.jpg" title="点击更换图片链接"></div>
+                    <div class="item-label" contenteditable="true" title="点击直接修改文字">珀莱雅焕能修护保湿 精华霜</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- P6: 明星产品展示 (三) -->
+    <div class="slide">
+        <div class="header">
+            <div class="header-title" contenteditable="true" title="点击直接修改文字">明星产品展示 (三)</div>
+            <div class="page-num" contenteditable="true" title="点击直接修改文字">05</div>
+        </div>
+        <div class="content">
+            <div class="grid-2x2">
+                <div class="product-card">
+                    <div class="box-4-3"><img class="editable-img" src="https://www.proya.com/UploadImage/Product/20210324104417901.png" title="点击更换图片链接"></div>
+                    <div class="item-label" contenteditable="true" title="点击直接修改文字">珀莱雅晶钻修颜养肤BB霜</div>
+                </div>
+                <div class="product-card">
+                    <div class="box-4-3"><img class="editable-img" src="https://www.proya.com/UploadImage/Product/20210324103408569.png" title="点击更换图片链接"></div>
+                    <div class="item-label" contenteditable="true" title="点击直接修改文字">珀莱雅靓白肌密名模BB</div>
+                </div>
+                <div class="product-card">
+                    <div class="box-4-3"><img class="editable-img" src="https://www.proya.com/UploadImage/Product/2021032410312811.png" title="点击更换图片链接"></div>
+                    <div class="item-label" contenteditable="true" title="点击直接修改文字">珀莱雅印彩巴哈光感雪肌气垫CC霜</div>
+                </div>
+                <div class="product-card">
+                    <div class="box-4-3"><img class="editable-img" src="https://www.proya.com/UploadImage/Product/20210322092552867.png" title="点击更换图片链接"></div>
+                    <div class="item-label" contenteditable="true" title="点击直接修改文字">珀莱雅奢养持妆粉底液</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 交互与导出脚本 -->
+    <script>
+        window.onload = function() {
+            // 1. 初始化文字可编辑
+            // 选定需要编辑的文字类名标签
+            const textSelectors = [
+                '.tag-corner', '.cover-quote', '.cover-main-title', '.hook-title',
+                '.author-sign', '.header-title', '.page-num', '.story-body p',
+                '.story-quote p', '.h-year', '.h-title', '.h-desc', '.core-title',
+                '.core-text', '.item-label', 'p'
+            ];
+            
+            textSelectors.forEach(selector => {
+                document.querySelectorAll(selector).forEach(el => {
+                    el.setAttribute('contenteditable', 'true');
+                    el.setAttribute('title', '点击直接修改文字');
+                    
+                    // 防止粘贴时带入外部HTML样式，强制转为纯文本
+                    el.addEventListener('paste', function(e) {
+                        e.preventDefault();
+                        const text = (e.originalEvent || e).clipboardData.getData('text/plain');
+                        document.execCommand('insertText', false, text);
+                    });
+                });
+            });
+
+            // 2. 初始化图片可点击替换
+            document.querySelectorAll('img.editable-img').forEach(img => {
+                img.setAttribute('title', '点击更换图片链接');
+                img.addEventListener('click', function() {
+                    const newUrl = prompt('请输入新的图片URL链接 (支持网络图片链接):', this.src);
+                    if (newUrl && newUrl.trim() !== '') {
+                        this.src = newUrl.trim();
+                    }
+                });
+            });
+        };
+
+        // 3. 导出整个HTML文件
+        function exportHTML() {
+            // 获取当前DOM内容（包含了你修改过的文字和图片URL）
+            const htmlContent = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
+            const blob = new Blob([htmlContent], { type: "text/html;charset=utf-8" });
+            const url = URL.createObjectURL(blob);
+            
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = "小红书商业模板-珀莱雅品牌.html";
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        // 4. 将每一页幻灯片导出为图片
+        async function exportImages() {
+            const btn = document.querySelector('.editor-toolbar button.primary');
+            const originalText = btn.innerText;
+            btn.innerText = "⏳ 导出中...";
+            btn.disabled = true;
+
+            const slides = document.querySelectorAll('.slide');
+            
+            // 隐藏工具栏防止被截图进去
+            document.getElementById('toolbar').style.display = 'none';
+
+            try {
+                for (let i = 0; i < slides.length; i++) {
+                    // scale: 2 保证导出的图片清晰度
+                    const canvas = await html2canvas(slides[i], { 
+                        scale: 2, 
+                        useCORS: true, // 允许跨域图片
+                        backgroundColor: "#F5F5F5"
+                    });
+                    
+                    const link = document.createElement('a');
+                    link.download = `珀莱雅品牌卡片_第${i + 1}页.png`;
+                    link.href = canvas.toDataURL('image/png');
+                    link.click();
+                    
+                    // 加一点延迟，防止浏览器拦截多次下载
+                    await new Promise(resolve => setTimeout(resolve, 600));
+                }
+            } catch (error) {
+                alert("导出图片失败，可能是部分图片存在跨域限制。你可以使用浏览器的网页长截图功能。");
+                console.error(error);
+            } finally {
+                // 恢复工具栏
+                document.getElementById('toolbar').style.display = 'flex';
+                btn.innerText = originalText;
+                btn.disabled = false;
+            }
+        }
+    </script>
+
+</body></html>

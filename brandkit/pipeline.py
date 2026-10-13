@@ -1,0 +1,302 @@
+"""编排：content.json + 图片 → card.html → PNG + 实测报告。
+
+引擎的对外入口。工作台、命令行、将来的批量循环都只调这里。
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import time
+from pathlib import Path
+
+from .config import Config, load_config
+from .imageops import prepare_slot_image
+from .render import render_card, capture
+from .slots import Slot, build_slots, slots_for_content, total_pages
+
+_UNSAFE = re.compile(r'[\\/:*?"<>|\s]+')
+
+
+def safe_name(name: str) -> str:
+    """品牌名转成能当文件夹/文件名用的形式。"""
+    cleaned = _UNSAFE.sub("_", name.strip())
+    return cleaned or "brand"
+
+
+def new_run_dir(cfg: Config, brand: str) -> Path:
+    """每次生成一个独立目录，可局部重跑、可回退。"""
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    run_dir = cfg.runs_dir / f"{safe_name(brand)}_{stamp}"
+    (run_dir / "images").mkdir(parents=True, exist_ok=True)
+    (run_dir / "output").mkdir(parents=True, exist_ok=True)
+    return run_dir
+
+
+def split_run_name(name: str) -> tuple[str, str]:
+    """`<品牌>_<YYYYMMDD>_<HHMMSS>` → (品牌, 时间戳)。
+
+    品牌名自己可能带下划线（safe_name 只清 `\\/:*?"<>|` 和空白），所以从右边切两刀，
+    不是从左。不符合命名规范的（比如 CLI 传了 --run-dir foo）回落 `(name, "")`。
+    """
+    parts = name.rsplit("_", 2)
+    if (len(parts) == 3 and parts[1].isdigit() and parts[2].isdigit()
+            and len(parts[1]) == 8 and len(parts[2]) == 6):
+        return parts[0], f"{parts[1]}_{parts[2]}"
+    return name, ""
+
+
+# 一个 run 目录里"什么算做完了"。前 5 个是工作台 has.* 的既有语义，不能动；
+# 后 3 个只为取 mtime。
+ARTIFACT_FILES = {
+    "plan": "plan.json",
+    "content": "content.json",
+    "card": "card.html",
+    "png": "output/page_01.png",
+    "copy": "copy.md",
+    "crawl": "crawl.json",
+    "report": "report.json",
+    "compliance": "compliance.json",
+}
+
+
+def run_artifacts(run_dir: Path) -> dict:
+    """一次 stat 出 run 的完成度。不读内容、不解析 JSON。
+
+    工作台每 1.2 秒查一次状态，所以这里只 stat 是刻意的。updated_at 取所有产物的
+    mtime 最大值——任务列表按它排序，刚编辑过的（自动暂存会刷新 content.json）
+    自然排到最前面，"我上次弄的是哪个"这个问题就有答案了。
+    """
+    has: dict[str, bool] = {}
+    at: dict[str, float | None] = {}
+    for key, rel in ARTIFACT_FILES.items():
+        try:
+            mtime = (run_dir / rel).stat().st_mtime
+        except OSError:
+            has[key], at[key] = False, None
+        else:
+            has[key], at[key] = True, mtime
+    stamps = [v for v in at.values() if v]
+    return {"has": has, "at": at, "updated_at": max(stamps) if stamps else None}
+
+
+def _list_index(seq: list, key: str) -> int | None:
+    """路径段当 list 下标解。非数字或越界一律 None。
+
+    越界不是假想：content.json 会被渲染按请求时刻的快照回写成更短的 list，
+    而已经加载在 iframe 里的旧 card.html 会继续发来已经不存在的下标。
+    """
+    if not key.lstrip("-").isdigit():
+        return None
+    i = int(key)
+    return i if -len(seq) <= i < len(seq) else None
+
+
+def set_path(obj, path: str, value) -> bool:
+    """把点分路径写进 obj。路径不存在、类型对不上、下标越界，一律 False，绝不抛。
+
+    抛异常的代价是整份补丁陪葬：调用方要等整批路径走完才写文件（`apply_patch`
+    的返回值也要等整批），中途一个 IndexError 就会让已经应用的那些文字编辑
+    一起丢掉，而界面只看到一个 500。
+    """
+    keys = path.split(".")
+    cur = obj
+    for k in keys[:-1]:
+        if isinstance(cur, list):
+            i = _list_index(cur, k)
+            if i is None:
+                return False
+            cur = cur[i]
+        elif isinstance(cur, dict):
+            if k not in cur or cur[k] is None:
+                return False
+            cur = cur[k]
+        else:
+            return False
+
+    last = keys[-1]
+    if isinstance(cur, list):
+        i = _list_index(cur, last)
+        if i is None:
+            return False
+        cur[i] = value
+    elif isinstance(cur, dict):
+        cur[last] = value
+    else:
+        return False
+    return True
+
+
+def apply_patch(content: dict, texts: dict | None = None, images: dict | None = None) -> dict:
+    """把工作台收来的改动写进 content，返回 {applied, skipped}。
+
+    images（槽位 → 地址）不走 set_path：它是平铺的，直接并进 content["images"]，
+    渲染时 `render/template.py` 把它当"plan 没填上的槽位"的兜底读。
+    """
+    applied, skipped = 0, []
+    for path, value in (texts or {}).items():
+        if set_path(content, path, value):
+            applied += 1
+        else:
+            skipped.append(path)
+
+    if images:
+        content.setdefault("images", {}).update(images)
+        applied += len(images)
+
+    return {"applied": applied, "skipped": skipped}
+
+
+def _rel(target_dir: Path, dest: Path) -> str:
+    import os
+
+    return os.path.relpath(dest, target_dir).replace("\\", "/")
+
+
+def stage_images(
+    cfg: Config,
+    run_dir: Path,
+    slot_sources: dict[str, str | Path],
+    slots: list[Slot],
+) -> tuple[dict[str, str], list[dict]]:
+    """把每个槽的原图落盘 + 按槽位比例预裁。
+
+    返回 (图片 href 映射, 逐槽处理日志)。原图保留在 images/，裁剪产物在 images/cropped/。
+    """
+    by_id = {s.id: s for s in slots}
+    hrefs: dict[str, str] = {}
+    log: list[dict] = []
+
+    # 自己建目录。不要假定调用方已经通过 new_run_dir 建好了 images/——
+    # 自检和测试直接用临时路径调 run_card，缺这一行就会在拷贝原图时崩。
+    (run_dir / "images").mkdir(parents=True, exist_ok=True)
+
+    for slot_id, source in slot_sources.items():
+        slot = by_id.get(slot_id)
+        if slot is None:
+            log.append({"slot": slot_id, "ok": False, "reason": "未知槽位"})
+            continue
+        src = Path(source)
+        if not src.exists():
+            log.append({"slot": slot_id, "ok": False, "reason": f"原图不存在: {src}"})
+            continue
+
+        # 原图入库（保留，便于回溯和换裁切策略）
+        original = run_dir / "images" / f"orig_{slot_id}{src.suffix.lower()}"
+        if src.resolve() != original.resolve():
+            shutil.copy2(src, original)
+
+        try:
+            out = prepare_slot_image(
+                original, run_dir / "images" / "cropped", slot, scale=int(cfg.output.scale)
+            )
+        except Exception as exc:
+            log.append({"slot": slot_id, "ok": False, "reason": f"预处理失败: {exc}"})
+            continue
+
+        hrefs[slot_id] = _rel(run_dir, out)
+        log.append(
+            {
+                "slot": slot_id,
+                "ok": True,
+                "source": str(src),
+                "original": original.name,
+                "staged": out.name,
+                "cropped": slot.crop,
+            }
+        )
+    return hrefs, log
+
+
+def run_card(
+    cfg: Config,
+    run_dir: str | Path,
+    content: dict,
+    *,
+    slot_sources: dict[str, str | Path] | None = None,
+    export_jpeg: bool | None = None,
+) -> dict:
+    """完整跑一遍：预裁 → 渲染 → 截图 → 报告。"""
+    run_dir = Path(run_dir)
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    pages = ((content.get("products") or {}).get("pages")) or []
+    product_pages = len(pages) or int(cfg.template.product_pages)
+    # 槽位从实际内容反推：某页只有 2 个产品时，不该存在第 3、4 个槽
+    slots = slots_for_content(content) if pages else build_slots(product_pages)
+
+    image_log: list[dict] = []
+    if slot_sources:
+        hrefs, image_log = stage_images(cfg, run_dir, slot_sources, slots)
+    else:
+        hrefs = {}
+
+    (run_dir / "content.json").write_text(
+        json.dumps(content, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+    card = render_card(cfg, content, out_path=run_dir / "card.html", images=hrefs)
+
+    report = capture(
+        cfg, card, run_dir / "output", slots, export_jpeg=export_jpeg
+    )
+    report.update(
+        {
+            "brand": (content.get("brand") or {}).get("name"),
+            "product_pages": product_pages,
+            "total_pages": total_pages(product_pages),
+            "card_html": str(card),
+            "images": hrefs,
+            "image_log": image_log,
+            "slot_roles": {
+                s.id: {"label": s.label, "role": s.role, "required": s.required}
+                for s in slots
+            },
+        }
+    )
+    (run_dir / "report.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    return report
+
+
+def load_content(path: str | Path) -> dict:
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    ap = argparse.ArgumentParser(description="渲染一张品牌卡片")
+    ap.add_argument("content", help="content.json 路径")
+    ap.add_argument("--images", help="images.json：{槽位id: 图片路径}")
+    ap.add_argument("--brand", help="品牌名（默认取 content.brand.name）")
+    ap.add_argument("--run-dir", help="指定输出目录，默认 runs/<品牌>_<时间戳>")
+    ap.add_argument("--jpeg", action="store_true", help="额外导出 JPEG")
+    args = ap.parse_args(argv)
+
+    cfg = load_config()
+    content = load_content(args.content)
+    brand = args.brand or (content.get("brand") or {}).get("name") or "brand"
+    run_dir = Path(args.run_dir) if args.run_dir else new_run_dir(cfg, brand)
+
+    slot_sources = load_content(args.images) if args.images else None
+    report = run_card(cfg, run_dir, content, slot_sources=slot_sources, export_jpeg=args.jpeg)
+
+    print(f"卡片:  {report['card_html']}")
+    print(f"页数:  {report['slides']} 页 -> {run_dir / 'output'}")
+    print(f"槽位:  命中 {len(report['slots']) - len(report['missing'])}/{len(report['slots'])}")
+    if report["missing"]:
+        print(f"缺槽:  {', '.join(report['missing'])}")
+    if report["overflow"]:
+        print(f"溢出:  {len(report['overflow'])} 处")
+        for o in report["overflow"][:8]:
+            print(f"   - 第{o['slide']}页 {o['where']} 超出 {o['over']}px ({o['axis']})")
+    if report["ratio_drift"]:
+        print(f"比例偏移: {report['ratio_drift']}")
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())

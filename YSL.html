@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+    <meta charset="UTF-8">
+    <title>小红书商业模板-可编辑高级版</title>
+    <link href="https://fonts.loli.net/css2?family=Noto+Serif+SC:wght@400;600;900&amp;family=Noto+Sans+SC:wght@300;400;500&amp;display=swap" rel="stylesheet">
+    <!-- 引入 html2canvas 用于导出图片 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+
+    <style>
+        :root {
+            --bg-color: #F5F5F5;      
+            --box-bg: #FFFFFF;        
+            --theme-color: #000000;   
+            --accent-color: #C5A065;  
+            --font-head: 'Noto Serif SC', serif; 
+            --font-body: 'Noto Sans SC', sans-serif;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            background-color: #333;
+            display: flex;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 40px;
+            padding: 50px;
+            font-family: var(--font-body);
+        }
+
+        .slide {
+            width: 600px;
+            height: 800px;
+            background-color: var(--bg-color);
+            position: relative;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+        }
+
+        /* =========================================
+           封面样式
+           ========================================= */
+        .slide-cover {
+            padding: 80px 50px 60px 50px;
+            background: linear-gradient(180deg, #f5f5f5 0%, #edeae4 100%);
+            align-items: center;
+            text-align: center;
+            justify-content: space-between;
+        }
+
+        .tag-corner {
+            position: absolute;
+            top: 30px;
+            left: 30px;
+            background: #000;
+            color: #fff;
+            font-family: var(--font-body);
+            font-size: 11px;
+            font-weight: 500;
+            padding: 4px 10px;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+        }
+
+        .cover-top-section {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 25px;
+            margin-top: 10px;
+        }
+
+        .cover-quote {
+            font-family: var(--font-head);
+            font-size: 14px;
+            color: var(--accent-color);
+            letter-spacing: 3px;
+            font-weight: 600;
+            position: relative;
+        }
+        .cover-quote::after {
+            content: '';
+            display: block;
+            width: 20px;
+            height: 1px;
+            background: var(--accent-color);
+            margin: 10px auto 0;
+        }
+
+        .cover-main-title {
+            font-family: var(--font-head);
+            font-size: 54px;
+            font-weight: 900;
+            color: var(--theme-color);
+            line-height: 1.2;
+            letter-spacing: 2px;
+        }
+
+        .cover-center-visual {
+            flex-grow: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            padding: 10px 0;
+        }
+
+        .visual-card {
+            width: 420px;
+            height: 280px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: transparent;
+            border: none;
+            box-shadow: none;
+        }
+
+        .visual-card img {
+            width: 100%;
+            height: auto;
+            max-height: 100%;
+            object-fit: contain;
+            filter: drop-shadow(0 8px 20px rgba(0,0,0,0.12));
+        }
+
+        .cover-bottom-section {
+            width: 100%;
+            border-top: 1px solid rgba(0, 0, 0, 0.1);
+            padding-top: 30px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .hook-title {
+            font-family: var(--font-head);
+            font-size: 22px;
+            color: var(--theme-color);
+            font-weight: 700;
+            line-height: 1.6;
+            letter-spacing: 1px;
+        }
+
+        .author-sign {
+            font-family: var(--font-body);
+            font-size: 12px;
+            color: #888;
+            letter-spacing: 2px;
+            margin-top: 10px;
+        }
+        .author-sign span {
+            color: var(--theme-color);
+            font-weight: bold;
+        }
+
+        /* =========================================
+           其他页面通用样式
+           ========================================= */
+        .header { height: 75px; background: #fff; display: flex; justify-content: space-between; align-items: center; padding: 0 35px; border-bottom: 3px solid var(--theme-color); flex-shrink: 0; }
+        .header-title { font-family: var(--font-head); font-size: 22px; font-weight: 900; color: var(--theme-color); display: flex; align-items: center; }
+        .header-title::before { content: ''; width: 8px; height: 8px; background: var(--accent-color); margin-right: 12px; transform: rotate(45deg); }
+        .page-num { font-family: var(--font-head); font-size: 18px; color: #ccc; font-weight: bold; }
+        .content { padding: 30px 35px; flex-grow: 1; display: flex; flex-direction: column; }
+        .box-4-3 { width: 100%; aspect-ratio: 4 / 3; background-color: #f0f0f0; border: 1px solid #e0e0e0; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 4px; position: relative; }
+        .box-4-3 img { width: 100%; height: 100%; object-fit: cover !important; padding: 0 !important; display: block; }
+
+        .story-top-image { width: 100%; margin-bottom: 15px; }
+        .story-top-image .box-4-3 { width: 100%; aspect-ratio: 16 / 9; box-shadow: 5px 5px 0 rgba(0,0,0,0.05); }
+        .story-top-image .box-4-3 img { object-fit: cover; object-position: top center; }
+        .story-body p { font-size: 13px; line-height: 1.7; text-align: justify; color: #333; margin-bottom: 12px; }
+        .story-body p:last-child { margin-bottom: 0; }
+        .story-quote { background: #fff; padding: 12px; border: 1px dashed var(--theme-color); margin-top: auto; position: relative; }
+        .story-quote::before { content: '"'; position: absolute; top: -10px; left: 10px; font-size: 40px; color: var(--accent-color); background: var(--bg-color); padding: 0 10px; line-height: 0.5; }
+
+        /* 发展历程 */
+        .history-container { position: relative; height: 100%; display: flex; flex-direction: column; justify-content: space-between; }
+        .history-line-through { position: absolute; left: 7px; top: 10px; bottom: 10px; width: 2px; background-color: #ddd; z-index: 0; }
+        .history-node { position: relative; padding-left: 30px; z-index: 1; }
+        .history-dot { position: absolute; left: 0; top: 6px; width: 16px; height: 16px; background: var(--bg-color); border: 3px solid var(--accent-color); border-radius: 50%; }
+        .h-year { font-size: 20px; font-weight: 900; color: var(--theme-color); line-height: 1.2; }
+        .h-title { font-size: 15px; font-weight: bold; color: var(--accent-color); margin-bottom: 5px; }
+        .h-desc { font-size: 14px; color: #444; margin-bottom: 8px; text-align: justify; }
+        .h-img-wrapper { width: 200px; margin-top: 5px; }
+
+        /* 品牌内核 & 产品展示 */
+        .core-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 25px; }
+        .core-item { margin-bottom: 20px; }
+        .core-title { color: var(--theme-color); font-weight: bold; font-size: 16px; margin-bottom: 6px; }
+        .core-text { font-size: 14px; color: #444; line-height: 1.6; text-align: justify; margin: 0; }
+        .grid-2x2 { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(2, 1fr); gap: 20px; height: 100%; }
+        .product-card { display: flex; flex-direction: column; height: 100%; }
+        .product-card .box-4-3 { flex-grow: 1; }
+        .item-label { text-align: center; font-size: 14px; color: var(--theme-color); margin-top: 10px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+        /* =========================================
+           编辑模式专用交互样式
+           ========================================= */
+        [contenteditable="true"] {
+            outline: none;
+            transition: all 0.3s ease;
+            cursor: text;
+        }
+        [contenteditable="true"]:hover {
+            background-color: rgba(197, 160, 101, 0.15);
+            box-shadow: 0 0 0 2px rgba(197, 160, 101, 0.5);
+            border-radius: 4px;
+        }
+        [contenteditable="true"]:focus {
+            background-color: #fff;
+            box-shadow: 0 0 0 2px var(--accent-color);
+            color: #000;
+        }
+        img.editable-img {
+            cursor: pointer;
+            transition: opacity 0.3s;
+        }
+        img.editable-img:hover {
+            opacity: 0.7;
+            outline: 3px dashed var(--accent-color);
+            outline-offset: -3px;
+        }
+        
+        /* 悬浮工具栏 */
+        .editor-toolbar {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: #fff;
+            padding: 15px 20px;
+            border-radius: 8px;
+            box-shadow: 0 5px 20px rgba(0,0,0,0.4);
+            z-index: 9999;
+            display: flex;
+            gap: 15px;
+            align-items: center;
+        }
+        .editor-toolbar h3 { font-size: 14px; margin: 0; color: #333; }
+        .editor-toolbar button {
+            background: var(--theme-color);
+            color: #fff;
+            border: none;
+            padding: 8px 16px;
+            font-size: 13px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: background 0.2s;
+        }
+        .editor-toolbar button.primary { background: var(--accent-color); }
+        .editor-toolbar button:hover { opacity: 0.8; }
+        
+        /* 导出图片时隐藏工具栏 */
+        .html2canvas-container { display: none !important; }
+
+    </style>
+</head>
+<body>
+
+    <!-- 编辑工具栏 -->
+    <div class="editor-toolbar" id="toolbar">
+        <h3>✨ 编辑模式</h3>
+        <button onclick="exportHTML()">💾 导出HTML文件</button>
+        <button class="primary" onclick="exportImages()">📸 导出高清图片</button>
+    </div>
+
+    <!-- P1: 封面 -->
+    <div class="slide slide-cover">
+        <div class="tag-corner" contenteditable="true" title="点击直接修改文字">NO.17 BRAND STORY</div>
+        <div class="cover-top-section">
+            <div class="cover-quote" contenteditable="true" title="点击直接修改文字">赋予女性力量 打破规则</div>
+            <div class="cover-main-title" contenteditable="true" title="点击直接修改文字">每天认识<br>一个品牌</div>
+        </div>
+        <div class="cover-center-visual">
+            <div class="visual-card">
+                <img class="editable-img" src="https://kimi-web-img.moonshot.cn/img/assets.stickpng.com/3154d7aba457024a41bc5601aa74c7b93c7c1b0d.png" alt="YSL Logo" title="点击更换图片链接">
+            </div>
+        </div>
+        <div class="cover-bottom-section">
+            <div class="hook-title" contenteditable="true" title="点击直接修改文字">先锋与优雅的融合</div>
+            <div class="author-sign" contenteditable="true" title="点击直接修改文字">DESIGN BY <span>品牌收藏夹</span></div>
+        </div>
+    </div>
+
+    <!-- P2: 品牌故事 -->
+    <div class="slide">
+        <div class="header">
+            <div class="header-title" contenteditable="true" title="点击直接修改文字">品牌故事</div>
+            <div class="page-num" contenteditable="true" title="点击直接修改文字">01</div>
+        </div>
+        <div class="content">
+            <div class="story-top-image">
+                <div class="box-4-3">
+                    <img class="editable-img" src="https://kimi-web-img.moonshot.cn/img/www.fashiongonerogue.com/1ef4b92566b2240ad4e01a1812fb624ca6b03e2d.jpg" alt="YSL品牌代言人Zoe Kravitz" title="点击更换图片链接">
+                </div>
+            </div>
+            <div class="story-body">
+                <p contenteditable="true" title="点击直接修改文字"><strong>品牌起源：</strong>1961年，伊夫·圣罗兰先生与皮埃尔·贝尔热在巴黎共同创立YSL品牌。这位曾在迪奥担任设计总监的天才设计师，在离开迪奥后开启了自己的时尚征程。品牌创立之初便以打破传统、赋予女性自由为核心理念，从男装元素中汲取灵感，为女性设计服装。</p>
+                <p contenteditable="true" title="点击直接修改文字"><strong>产品理念：</strong>YSL主营高级时装、皮具、鞋履、香水、彩妆及护肤产品。品牌致力于将高级定制的精致与成衣的实用性相结合，创造出既优雅又充满力量的女性形象。标志性设计包括女士吸烟装、狩猎装、蒙德里安连衣裙等，每一件作品都体现着对传统的挑战与对自由的追求。</p>
+                <p contenteditable="true" title="点击直接修改文字"><strong>明星效应：</strong>Dua Lipa担任YSL Beauty全球彩妆代言人，Lenny Kravitz成为YSL Beauty全球品牌大使，Zoe Kravitz长期为Black Opium香水代言。此外，Rosé作为Saint Laurent时装线的全球大使，以其独特的风格诠释着品牌的摩登精神。这些来自音乐与时尚界的代表人物，共同展现着品牌多元包容的态度。</p>
+            </div>
+            <div class="story-quote">
+                <p style="margin:0; font-weight: bold; color: var(--theme-color); font-size: 16px; text-align: center;" contenteditable="true" title="点击直接修改文字">赋予女性力量 打破规则</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- P3: 发展历程 -->
+    <div class="slide">
+        <div class="header">
+            <div class="header-title" contenteditable="true" title="点击直接修改文字">发展历程</div>
+            <div class="page-num" contenteditable="true" title="点击直接修改文字">02</div>
+        </div>
+        <div class="content">
+            <div class="history-container">
+                <div class="history-line-through"></div>
+                <div class="history-node">
+                    <div class="history-dot"></div>
+                    <div class="h-year" contenteditable="true" title="点击直接修改文字">1961年</div>
+                    <div class="h-title" contenteditable="true" title="点击直接修改文字">品牌创立</div>
+                    <p class="h-desc" contenteditable="true" title="点击直接修改文字">伊夫·圣罗兰与皮埃尔·贝尔热在巴黎成立YSL品牌，开启高级时装屋的新篇章。品牌从创立之初便展现出前卫态度。</p>
+                </div>
+                <div class="history-node">
+                    <div class="history-dot"></div>
+                    <div class="h-year" contenteditable="true" title="点击直接修改文字">1964-1966年</div>
+                    <div class="h-title" contenteditable="true" title="点击直接修改文字">经典诞生</div>
+                    <p class="h-desc" contenteditable="true" title="点击直接修改文字">1964年推出首支香水Y，开启美妆篇章。1965年发布蒙德里安连衣裙，成为艺术与时装的经典结合。1966年推出女士吸烟装，开创中性风格先河。</p>
+                </div>
+                <div class="history-node">
+                    <div class="history-dot"></div>
+                    <div class="h-year" contenteditable="true" title="点击直接修改文字">1999-2016年</div>
+                    <div class="h-title" contenteditable="true" title="点击直接修改文字">时代更迭</div>
+                    <p class="h-desc" contenteditable="true" title="点击直接修改文字">1999年加入开云集团，2000年Tom Ford担任创意总监为品牌注入现代活力。2012年品牌更名为Saint Laurent Paris，2016年Anthony Vaccarello接任创意总监至今。</p>
+                    <div class="h-img-wrapper box-4-3">
+                        <img class="editable-img" src="https://kimi-web-img.moonshot.cn/img/static01.nyt.com/843f1350ba22e2fe023afce69a73bf77c682938d.jpg" alt="Saint Laurent时装秀" title="点击更换图片链接">
+                    </div>
+                </div>
+                <div class="history-node">
+                    <div class="history-dot"></div>
+                    <div class="h-year" contenteditable="true" title="点击直接修改文字">2024-2025年</div>
+                    <div class="h-title" contenteditable="true" title="点击直接修改文字">新篇章</div>
+                    <p class="h-desc" contenteditable="true" title="点击直接修改文字">YSL Beauty在全球美妆市场持续扩张，Libre和MYSLF香水表现亮眼。彩妆系列推出Loveshine银管唇膏等新品，受到市场关注。</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- P4: 品牌内核 -->
+    <div class="slide">
+        <div class="header">
+            <div class="header-title" contenteditable="true" title="点击直接修改文字">品牌内核</div>
+            <div class="page-num" contenteditable="true" title="点击直接修改文字">03</div>
+        </div>
+        <div class="content">
+            <div class="core-grid">
+                <div class="box-4-3">
+                    <img class="editable-img" src="https://image.qwenlm.ai/public_source/6a2c53ce-2a81-410b-b0a0-125cf82c96ed/60f6cdad7-8cac-4214-80e7-980fadb708fe9092.png" title="点击更换图片链接">
+                </div>
+                <div class="box-4-3">
+                    <img class="editable-img" src="https://image.qwenlm.ai/public_source/6a2c53ce-2a81-410b-b0a0-125cf82c96ed/50f6cdad7-8cac-4214-80e7-980fadb708fe9868.png" title="点击更换图片链接">
+                </div>
+            </div>
+            <div class="core-item">
+                <div class="core-title" contenteditable="true" title="点击直接修改文字">1. Cassandre标志与视觉美学</div>
+                <p class="core-text" contenteditable="true" title="点击直接修改文字">由艺术家Adolphe Mouron Cassandre设计的YSL标志，三个字母的交织形成独特的视觉符号。品牌善于运用黑金配色，结合皮革、金属、丝绒等材质，营造出既优雅又叛逆的视觉效果。无论是时装还是美妆产品，都延续着这一独特的视觉语言。</p>
+            </div>
+            <div class="core-item">
+                <div class="core-title" contenteditable="true" title="点击直接修改文字">2. 打破性别界限的设计哲学</div>
+                <p class="core-text" contenteditable="true" title="点击直接修改文字">伊夫·圣罗兰先生从男装中汲取灵感，为女性设计西装、裤装、狩猎装等单品，打破当时社会对女性着装的固有印象。这种模糊性别界限的设计理念，让女性得以在优雅中展现力量，在柔美中透露锋芒。</p>
+            </div>
+            <div class="core-item">
+                <div class="core-title" contenteditable="true" title="点击直接修改文字">3. 先锋精神与精湛工艺</div>
+                <p class="core-text" contenteditable="true" title="点击直接修改文字">品牌始终保持对艺术与文化的热忱，从蒙德里安的抽象画作到非洲艺术的原始力量，都成为设计的灵感源泉。每一件作品都经过精心制作，体现着对细节的执着与对品质的追求。</p>
+            </div>
+            <div style="background: var(--theme-color); color: #fff; padding: 15px; text-align: center; margin-top: auto; border-radius: 4px;">
+                <p style="margin:0; font-size: 13px;" contenteditable="true" title="点击直接修改文字">创造让人渴望的作品，定义风格，传递自由与力量</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- P5: 明星产品展示 (一) -->
+    <div class="slide">
+        <div class="header">
+            <div class="header-title" contenteditable="true" title="点击直接修改文字">明星产品展示 (一)</div>
+            <div class="page-num" contenteditable="true" title="点击直接修改文字">04</div>
+        </div>
+        <div class="content">
+            <div class="grid-2x2">
+                <div class="product-card">
+                    <div class="box-4-3"><img class="editable-img" src="https://kimi-web-img.moonshot.cn/img/www.yslbeauty.com/336f7de02ac65a8af4fcc1c9ab7d21c11236e822.jpg" title="点击更换图片链接"></div>
+                    <div class="item-label" contenteditable="true" title="点击直接修改文字">Libre 自由之水（现代经典女香）</div>
+                </div>
+                <div class="product-card">
+                    <div class="box-4-3"><img class="editable-img" src="https://kimi-web-img.moonshot.cn/img/www.yslbeautyus.com/f9171bd4b15db7a4fe2fcb61ed48bfc6350d5c93.jpg" title="点击更换图片链接"></div>
+                    <div class="item-label" contenteditable="true" title="点击直接修改文字">Black Opium 黑鸦片（性感东方调）</div>
+                </div>
+                <div class="product-card">
+                    <div class="box-4-3"><img class="editable-img" src="https://kimi-web-img.moonshot.cn/img/www.yslbeauty.com/d5f8a68b8fa5a1cf64943e48b53dda233616f32a.png" title="点击更换图片链接"></div>
+                    <div class="item-label" contenteditable="true" title="点击直接修改文字">Libre Flowers &amp; Flames（2024限定版）</div>
+                </div>
+                <div class="product-card">
+                    <div class="box-4-3"><img class="editable-img" src="https://kimi-web-img.moonshot.cn/img/www.yslbeauty.com/cc5678443d4d7f6738ad9f26cad9d0b15d648609.jpg" title="点击更换图片链接"></div>
+                    <div class="item-label" contenteditable="true" title="点击直接修改文字">MYSLF 男士香水（2024新香）</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- P6: 明星产品展示 (二) -->
+    <div class="slide">
+        <div class="header">
+            <div class="header-title" contenteditable="true" title="点击直接修改文字">明星产品展示 (二)</div>
+            <div class="page-num" contenteditable="true" title="点击直接修改文字">05</div>
+        </div>
+        <div class="content">
+            <div class="grid-2x2">
+                <div class="product-card">
+                    <div class="box-4-3"><img class="editable-img" src="https://kimi-web-img.moonshot.cn/img/www.yslbeautyus.com/452707f56c3e66a84ba4fb0facee5f4cd617965e.jpg" title="点击更换图片链接"></div>
+                    <div class="item-label" contenteditable="true" title="点击直接修改文字">Rouge Pur Couture 方管唇膏（经典之作）</div>
+                </div>
+                <div class="product-card">
+                    <div class="box-4-3"><img class="editable-img" src="https://kimi-web-img.moonshot.cn/img/thebeautylookbook.com/dfc58c5487f91aedd5eab25ac620fe148ff9a34c.jpg" title="点击更换图片链接"></div>
+                    <div class="item-label" contenteditable="true" title="点击直接修改文字">Loveshine 银管唇膏（2024新品）</div>
+                </div>
+                <div class="product-card">
+                    <div class="box-4-3"><img class="editable-img" src="https://kimi-web-img.moonshot.cn/img/media.allure.com/b0b2362499325c57258d0b0520fc3109cac13643.jpg" title="点击更换图片链接"></div>
+                    <div class="item-label" contenteditable="true" title="点击直接修改文字">Tatouage Couture 丝绒唇釉（持久显色）</div>
+                </div>
+                <div class="product-card">
+                    <div class="box-4-3"><img class="editable-img" src="https://kimi-web-img.moonshot.cn/img/www.yslbeauty.com/bf649cc65be4c7260708117458020ee50e3952f7.png" title="点击更换图片链接"></div>
+                    <div class="item-label" contenteditable="true" title="点击直接修改文字">Loveshine Candy Glow（限定润色唇膏）</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- P7: 明星产品展示 (三) -->
+    <div class="slide">
+        <div class="header">
+            <div class="header-title" contenteditable="true" title="点击直接修改文字">明星产品展示 (三)</div>
+            <div class="page-num" contenteditable="true" title="点击直接修改文字">06</div>
+        </div>
+        <div class="content">
+            <div class="grid-2x2">
+                <div class="product-card">
+                    <div class="box-4-3"><img class="editable-img" src="https://kimi-web-img.moonshot.cn/img/www.yslbeauty.com/c6f7d83cc45a2b462d099eba49d2efc3777c086b.png" title="点击更换图片链接"></div>
+                    <div class="item-label" contenteditable="true" title="点击直接修改文字">Touche Éclat 明彩笔（遮瑕提亮经典）</div>
+                </div>
+                <div class="product-card">
+                    <div class="box-4-3"><img class="editable-img" src="https://kimi-web-img.moonshot.cn/img/www.yslbeauty.com/1b53834bdb5adda46e1d48a18ad9d09846c20906.png" title="点击更换图片链接"></div>
+                    <div class="item-label" contenteditable="true" title="点击直接修改文字">Le Cushion Encre de Peau 皮气垫（底妆爆款）</div>
+                </div>
+                <div class="product-card">
+                    <div class="box-4-3"><img class="editable-img" src="https://kimi-web-img.moonshot.cn/img/www.yslbeauty.com/3896b3cfb107a676ea525f6499c7d1cfbf9b404d.jpg" title="点击更换图片链接"></div>
+                    <div class="item-label" contenteditable="true" title="点击直接修改文字">Pure Shots 护肤精华（夜间修护）</div>
+                </div>
+                <div class="product-card">
+                    <div class="box-4-3"><img class="editable-img" src="https://kimi-web-img.moonshot.cn/img/www.yslbeauty.com/96fd17d00fc7123e796d74d946b91411fd0beb45.jpg" title="点击更换图片链接"></div>
+                    <div class="item-label" contenteditable="true" title="点击直接修改文字">Mascara Volume Effet Faux Cils（浓密睫毛膏）</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 交互与导出脚本 -->
+    <script>
+        window.onload = function() {
+            // 1. 初始化文字可编辑
+            // 选定需要编辑的文字类名标签
+            const textSelectors = [
+                '.tag-corner', '.cover-quote', '.cover-main-title', '.hook-title',
+                '.author-sign', '.header-title', '.page-num', '.story-body p',
+                '.story-quote p', '.h-year', '.h-title', '.h-desc', '.core-title',
+                '.core-text', '.item-label', 'p'
+            ];
+            
+            textSelectors.forEach(selector => {
+                document.querySelectorAll(selector).forEach(el => {
+                    el.setAttribute('contenteditable', 'true');
+                    el.setAttribute('title', '点击直接修改文字');
+                    
+                    // 防止粘贴时带入外部HTML样式，强制转为纯文本
+                    el.addEventListener('paste', function(e) {
+                        e.preventDefault();
+                        const text = (e.originalEvent || e).clipboardData.getData('text/plain');
+                        document.execCommand('insertText', false, text);
+                    });
+                });
+            });
+
+            // 2. 初始化图片可点击替换
+            document.querySelectorAll('img.editable-img').forEach(img => {
+                img.setAttribute('title', '点击更换图片链接');
+                img.addEventListener('click', function() {
+                    const newUrl = prompt('请输入新的图片URL链接 (支持网络图片链接):', this.src);
+                    if (newUrl && newUrl.trim() !== '') {
+                        this.src = newUrl.trim();
+                    }
+                });
+            });
+        };
+
+        // 3. 导出整个HTML文件
+        function exportHTML() {
+            // 获取当前DOM内容（包含了你修改过的文字和图片URL）
+            const htmlContent = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
+            const blob = new Blob([htmlContent], { type: "text/html;charset=utf-8" });
+            const url = URL.createObjectURL(blob);
+            
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = "小红书商业模板-YSL品牌.html";
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        // 4. 将每一页幻灯片导出为图片
+        async function exportImages() {
+            const btn = document.querySelector('.editor-toolbar button.primary');
+            const originalText = btn.innerText;
+            btn.innerText = "⏳ 正在生成图片...";
+            btn.disabled = true;
+
+            const slides = document.querySelectorAll('.slide');
+            
+            // 隐藏工具栏防止被截图进去
+            document.getElementById('toolbar').style.display = 'none';
+
+            try {
+                for (let i = 0; i < slides.length; i++) {
+                    // scale: 2 保证导出的图片清晰度
+                    const canvas = await html2canvas(slides[i], { 
+                        scale: 2, 
+                        useCORS: true, // 允许跨域图片
+                        backgroundColor: "#F5F5F5"
+                    });
+                    
+                    const link = document.createElement('a');
+                    link.download = `YSL品牌卡片_第${i + 1}页.png`;
+                    link.href = canvas.toDataURL('image/png');
+                    link.click();
+                    
+                    // 加一点延迟，防止浏览器拦截多次下载
+                    await new Promise(resolve => setTimeout(resolve, 600));
+                }
+            } catch (error) {
+                alert("导出图片失败，可能是部分图片存在跨域限制。你可以使用浏览器的网页长截图功能。");
+                console.error(error);
+            } finally {
+                // 恢复工具栏
+                document.getElementById('toolbar').style.display = 'flex';
+                btn.innerText = originalText;
+                btn.disabled = false;
+            }
+        }
+    </script>
+
+</body></html>

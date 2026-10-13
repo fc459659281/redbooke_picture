@@ -1,0 +1,137 @@
+{# v2 六页方言模板。
+   结构、类名、间距全部沿用 2026-10 从谷雨成品反推出的版式；
+   样式在 templates/v2.css（由 tools/build_v2_css.py 一次性抽取，已摘除 v1 死代码）。
+
+   每个可编辑元素带 data-emit="点分路径"，每张图带 data-slot。
+   工作台靠这两个属性双向同步，不依赖任何"第几个 .story-body"式的锚点。 #}
+{% macro slot_media(slot_id, alt_extra="") -%}
+{%- set src = images.get(slot_id) -%}
+{%- if src -%}
+<img class="editable-img" src="{{ src }}" alt="{{ brand.name }}{{ alt_extra or slots[slot_id].label }}" data-slot="{{ slot_id }}" data-emit-img="{{ slot_id }}">
+{%- else -%}
+<div class="img-placeholder" data-slot="{{ slot_id }}">{{ brand.name }} · {{ slots[slot_id].label }}</div>
+{%- endif -%}
+{%- endmacro %}
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{ meta.title }}</title>
+<link rel="stylesheet" href="{{ meta.font_css_href }}">
+<style>
+:root {
+{%- for k, v in theme.items() %}
+    {{ k }}: {{ v }};
+{%- endfor %}
+}
+</style>
+<style>
+{{ base_css | safe }}
+</style>
+</head>
+<body>
+
+<!-- 编辑工具栏：工作台截图时会隐藏它，浏览器里手动编辑时用它 -->
+<div class="editor-toolbar" id="toolbar">
+    <h3>✨<br>编辑</h3>
+    <div class="toolbar-divider"></div>
+    <button onclick="exportHTML()">💾<br>导出HTML</button>
+    <button class="primary" onclick="exportImages()">📸<br>导出图片</button>
+</div>
+
+<!-- P1 封面 -->
+<div class="slide slide-cover">
+    <div class="cover-header">
+        <div class="cover-header-left" data-emit="brand.cover_label">{{ brand.cover_label }}</div>
+        <div class="cover-header-right" data-emit="meta.account_name">{{ meta.account_name }}</div>
+    </div>
+
+    <div class="cover-main-title-area">
+        <h1 class="cover-main-title" data-emit="brand.cover_title">{{ brand.cover_title }}</h1>
+    </div>
+
+    <div class="cover-brand-bar">{{ slot_media("cover_logo") }}</div>
+
+    {# 品牌名行：字标 logo 会与它重复，所以默认只在没有 logo 时显示。
+       高度恒定占位，隐藏时不留白也不改变主视觉高度。
+       data-emit 只在显示时才挂——挂空值会让工作台把品牌名覆盖成空串。 #}
+    <div class="cover-brand-name"{% if show_name_line %} data-emit="brand.name"{% endif %}>{{ brand.name if show_name_line else "" }}</div>
+
+    <div class="cover-image-section">
+        <div class="cover-image-wrapper">
+            <div class="cover-image-box">{{ slot_media("cover_hero_1", " 代言人") }}</div>
+            <div class="cover-image-box">{{ slot_media("cover_hero_2", " 代言人") }}</div>
+        </div>
+    </div>
+</div>
+
+<!-- P2 品牌大事件 -->
+<div class="slide">
+    <div class="header">
+        <div class="header-title" data-emit="story.heading">{{ story.heading }}</div>
+        <div class="page-num" data-emit="meta.page_numbers.0">{{ page_numbers[0] }}</div>
+    </div>
+    <div class="content">
+        <div class="story-container">
+            <div class="story-image-section">
+                <div class="box-4-3">{{ slot_media("story_hero") }}</div>
+            </div>
+            <div class="story-text-section">
+                <div class="story-text-box" data-emit="story.text">{{ story.text }}</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- P3 发展历程 -->
+<div class="slide">
+    <div class="header">
+        <div class="header-title" data-emit="timeline.heading">{{ timeline.heading }}</div>
+        <div class="page-num" data-emit="meta.page_numbers.1">{{ page_numbers[1] }}</div>
+    </div>
+    <div class="content">
+        <div class="history-container">
+            <div class="history-line-through"></div>
+{%- for node in timeline.nodes %}
+            <div class="history-node">
+                <div class="history-dot"></div>
+                <div class="h-year" data-emit="timeline.nodes.{{ loop.index0 }}.year">{{ node.year }}</div>
+                <div class="h-title" data-emit="timeline.nodes.{{ loop.index0 }}.title">{{ node.title }}</div>
+                <p class="h-desc" data-emit="timeline.nodes.{{ loop.index0 }}.desc">{{ node.desc }}</p>
+{%- if node.image and images.get(node.image) %}
+                <div class="h-img-wrapper box-4-3">{{ slot_media(node.image, " " ~ node.year) }}</div>
+{%- endif %}
+            </div>
+{%- endfor %}
+        </div>
+    </div>
+</div>
+
+{# 产品页：1-3 页，每页 4 格。页码与标题都由生成器给，不写死"明星产品展示 (N)" #}
+{%- for p in products.pages %}
+{%- set pidx = loop.index0 %}
+<!-- P{{ 4 + pidx }} 产品展示：{{ p.heading }} -->
+<div class="slide">
+    <div class="header">
+        <div class="header-title" data-emit="products.pages.{{ pidx }}.heading">{{ p.heading }}</div>
+        <div class="page-num" data-emit="meta.page_numbers.{{ 2 + pidx }}">{{ page_numbers[2 + pidx] }}</div>
+    </div>
+    <div class="content">
+        <div class="grid-2x2">
+{%- for item in p["items"] %}
+            <div class="product-card">
+                <div class="box-4-3">{{ slot_media(item.slot, " " ~ item.name) }}</div>
+                <div class="item-label" data-emit="products.pages.{{ pidx }}.items.{{ loop.index0 }}.name">{{ item.name }}</div>
+            </div>
+{%- endfor %}
+        </div>
+    </div>
+</div>
+{%- endfor %}
+
+<script>
+{{ editor_js | safe }}
+</script>
+</body>
+</html>

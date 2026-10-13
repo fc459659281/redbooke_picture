@@ -1,0 +1,78 @@
+# 小红书品牌卡片工作台 — 配置
+# 改这里即可，无需改代码。
+
+account_name: 品牌收藏夹
+
+output:
+  width: 600          # CSS 像素
+  height: 800
+  scale: 2            # 导出 1200x1600
+  export_jpeg: false  # 导出时是否额外产出 JPEG
+  jpeg_quality: 92
+
+fonts:
+  dir: assets/fonts
+  css: assets/fonts/fonts.css
+  families:
+    - "Noto Serif SC:wght@400;600;900"
+    - "Noto Sans SC:wght@300;400;500"
+
+ai:
+  base_url: http://localhost:3123/v1   # 必须用 localhost，127.0.0.1 会 502
+  token: "123"
+  model: cline-pass/deepseek-v4.1-flash
+  timeout: 180
+  max_retries: 3
+  log_filename: ai_calls.jsonl
+  # 视觉配对是唯一破例使用第二个模型的地方；关掉则退回启发式 + 全人工
+  vision_matcher: true
+  vision_model: qwen/qwen3-vl-235b-a22b-instruct
+  # 单卡上限，防跑飞
+  max_calls_per_run: 40
+
+template:
+  product_pages: 3    # 1..3，产品不足时减页而不重复
+  timeline_nodes: 4   # 3..4
+
+# 文案字数预算。
+# 这些数字是量出来的，不是拍的——见 tools/calibrate_budgets.py，
+# 它按不同字数真排一遍版，量出页面余量（余量 < 20px 视为危险）。
+# 实测（2026-10）：正文 140 字余 73px、180 字只剩 1px；时间轴描述 110 字余 151px；
+# 产品名 16 字余 29px、20 字开始被截成省略号。版式一改就要重标。
+copy_budget:
+  story_text: [100, 140]
+  timeline_desc: [70, 110]
+  timeline_title: 12
+  product_name: 16
+  cover_label: 8
+  cover_brand_name: 24
+  story_heading: 12
+
+scrape:
+  min_image_px: 300
+  scroll_steps: 8
+  scroll_pause_ms: 600
+  page_timeout_ms: 45000
+  use_tmall_jd: false      # v1 关闭
+  nav_keywords:            # Phase 1 规则版导航定位；Phase 2 由模型接管
+    品牌故事: [品牌故事, 关于我们, 关于, about, brand, story, 品牌介绍]
+    品牌历程: [品牌历程, 发展历程, 品牌历史, 大事记, history, milestone]
+    品牌荣誉: [品牌荣誉, 荣誉, 奖项, honor, award]
+    产品系列: [产品, 产品中心, 全部产品, 产品系列, product, products, shop]
+    联系: [联系, contact, 招聘, 加入我们]
+
+search:                    # 官网拿不到的图（代言人/主视觉）走图片搜索
+  bing: true
+  baidu: true
+  candidates_per_slot: 8
+
+theme:
+  # 官网取色失败时的兜底
+  fallback_theme: "#2D5A27"
+  fallback_accent: "#7BA872"
+  fallback_bg: "#F5F5F5"
+
+compliance:
+  # 命中即在界面标红，供人工判断；不自动删改
+  banned_words: []         # 追加自定义违禁词
+  check_cover_label: true

@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8"/>
+    <title>小红书商业模板 - 观夏成品</title>
+    <link href="https://fonts.loli.net/css2?family=Noto+Serif+SC:wght@400;600;900&family=Noto+Sans+SC:wght@300;400;500&display=swap" rel="stylesheet"/>
+    <style>
+        
+        /* =========================================
+           观夏 专属品牌色定制
+           ========================================= */
+        :root {
+            --bg-color: #F6F5F2;      
+            --box-bg: #FFFFFF;        
+            --theme-color: #2D4A3E;   /* 观夏 墨绿 */
+            --accent-color: #8B9A7D;  /* 观夏 橄榄绿 */
+            --font-head: 'Noto Serif SC', serif; 
+            --font-body: 'Noto Sans SC', sans-serif;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            background-color: #333;
+            display: flex;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 40px;
+            padding: 50px;
+            padding-top: 100px;
+            font-family: var(--font-body);
+        }
+
+        .slide {
+            width: 600px;
+            height: 800px;
+            background-color: var(--bg-color);
+            position: relative;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+        }
+
+        /* 封面样式 */
+        .slide-cover { background-color: var(--bg-color); padding: 0; display: block; }
+        .cover-hero-image { position: absolute; bottom: 0; left: 0; width: 100%; height: 75%; z-index: 1; }
+        .cover-hero-image img { width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+        .cover-hero-image::after { content: ''; position: absolute; top: -1px; left: 0; width: 100%; height: 45%; background: linear-gradient(to bottom, rgba(246, 245, 242, 1) 0%, rgba(246, 245, 242, 0.95) 20%, rgba(246, 245, 242, 0.7) 45%, rgba(246, 245, 242, 0) 100%); pointer-events: none; }
+        
+        .cover-content-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 2; display: flex; flex-direction: column; justify-content: flex-start; padding: 1px 40px 40px 40px; pointer-events: none; }
+        .cover-content-layer > * { pointer-events: auto; }
+
+        .cover-top-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1px; }
+        .cover-logo-wrapper { width: 95px; }
+        .cover-logo-wrapper img { width: 100%; height: auto; display: block; }
+        .tag-corner { border: 1px solid rgba(45, 74, 62, 0.2); background: rgba(255, 255, 255, 0.6); backdrop-filter: blur(4px); color: var(--theme-color); font-family: var(--font-body); font-size: 10px; font-weight: bold; padding: 4px 10px; letter-spacing: 1.5px; text-transform: uppercase; }
+        
+        .cover-text-content { text-align: center; display: flex; flex-direction: column; align-items: center; }
+        .cover-main-title { font-family: var(--font-head); font-size: 58px; font-weight: 900; color: var(--theme-color); line-height: 1.05; letter-spacing: 2px; margin-bottom: 15px; }
+        .cover-brand-name { font-family: var(--font-head); font-size: 28px; font-weight: 900; color: var(--accent-color); letter-spacing: 12px; margin-right: -12px; margin-bottom: 12px; text-transform: uppercase; text-shadow: 0 0 15px #F6F5F2, 0 0 8px #F6F5F2, 0 2px 5px rgba(246, 245, 242, 0.9); }
+        .cover-sub-title { font-family: var(--font-body); font-size: 15px; color: #222; font-weight: 600; letter-spacing: 6px; margin-right: -6px; display: flex; align-items: center; text-shadow: 0 0 10px #F6F5F2, 0 2px 4px rgba(246, 245, 242, 0.8); }
+        .cover-sub-title::before, .cover-sub-title::after { content: ''; display: block; width: 25px; height: 1px; background: rgba(45, 74, 62, 0.4); margin: 0 15px; box-shadow: 0 0 5px #F6F5F2; }
+        
+        .author-sign-wrap { margin-top: auto; width: 100%; text-align: center; }
+        .author-sign { display: inline-block; background: rgba(255, 255, 255, 0.75); backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.5); border-radius: 30px; padding: 8px 20px; font-family: var(--font-body); font-size: 11px; color: #444; letter-spacing: 2px; box-shadow: 0 6px 20px rgba(0,0,0,0.06); }
+        .author-sign span { color: var(--theme-color); font-weight: bold; }
+
+        /* 其他页面通用样式 */
+        .header { height: 75px; background: #fff; display: flex; justify-content: space-between; align-items: center; padding: 0 35px; border-bottom: 3px solid var(--theme-color); flex-shrink: 0; }
+        .header-title { font-family: var(--font-head); font-size: 22px; font-weight: 900; color: var(--theme-color); display: flex; align-items: center; }
+        .header-title::before { content: ''; width: 8px; height: 8px; background: var(--accent-color); margin-right: 12px; transform: rotate(45deg); }
+        .page-num { font-family: var(--font-head); font-size: 18px; color: #ccc; font-weight: bold; }
+        .content { padding: 30px 35px; flex-grow: 1; display: flex; flex-direction: column; }
+        
+        .box-4-3 { width: 100%; aspect-ratio: 4 / 3; background-color: #f0f0f0; border: 1px solid #e0e0e0; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 4px; }
+        .box-4-3 img { width: 100%; height: 100%; object-fit: cover !important; padding: 0 !important; display: block; }
+        
+        .story-top-image { width: 100%; margin-bottom: 15px; }
+        .story-top-image .box-4-3 { width: 100%; aspect-ratio: 16 / 9; box-shadow: 5px 5px 0 rgba(0,0,0,0.05); }
+        .story-body p { font-size: 13px; line-height: 1.7; text-align: justify; color: #333; margin-bottom: 12px; }
+        .story-body p:last-child { margin-bottom: 0; }
+        .story-quote { background: #fff; padding: 12px; border: 1px dashed var(--theme-color); margin-top: auto; position: relative; }
+        .story-quote::before { content: ''; position: absolute; top: -10px; left: 10px; font-size: 40px; color: var(--accent-color); background: var(--bg-color); padding: 0 10px; line-height: 0.5; pointer-events: none;}
+        
+        .history-container { position: relative; height: 100%; display: flex; flex-direction: column; justify-content: space-between; }
+        .history-line-through { position: absolute; left: 7px; top: 10px; bottom: 10px; width: 2px; background-color: #ddd; z-index: 0; }
+        .history-node { position: relative; padding-left: 30px; z-index: 1; }
+        .history-dot { position: absolute; left: 0; top: 6px; width: 16px; height: 16px; background: var(--bg-color); border: 3px solid var(--accent-color); border-radius: 50%; }
+        .h-year { font-size: 20px; font-weight: 900; color: var(--theme-color); line-height: 1.2; }
+        .h-title { font-size: 15px; font-weight: bold; color: var(--accent-color); margin-bottom: 5px; }
+        .h-desc { font-size: 14px; color: #444; margin-bottom: 8px; text-align: justify; }
+        .h-img-wrapper { width: 200px; margin-top: 5px; }
+        
+        .core-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 25px; }
+        .core-item { margin-bottom: 20px; }
+        .core-title { color: var(--theme-color); font-weight: bold; font-size: 16px; margin-bottom: 6px; }
+        .core-text { font-size: 14px; color: #444; line-height: 1.6; text-align: justify; margin: 0; }
+        
+        .grid-2x2 { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(2, 1fr); gap: 20px; height: 100%; }
+        .product-card { display: flex; flex-direction: column; height: 100%; }
+        .product-card .box-4-3 { flex-grow: 1; }
+        .item-label { text-align: center; font-size: 14px; color: var(--theme-color); margin-top: 10px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    
+        body { padding-top: 50px !important; }
+    </style>
+    <base target="_blank">
+</head>
+<body>
+
+        
+        <!-- P1: 封面 -->
+        <div class="slide slide-cover">
+            <div class="cover-hero-image">
+                <!-- 观夏品牌意境图 -->
+                <img src="https://kimi-web-img.moonshot.cn/img/www.sohodd.com/b4ba23ae7b9201ebac62f699b1604f6948fb5636.jpg" alt="观夏国子监门店">
+            </div>
+            <div class="cover-content-layer">
+                <div class="cover-top-bar">
+                    <div class="cover-logo-wrapper">
+                        <!-- 观夏 Logo -->
+                        <img src="https://kimi-web-img.moonshot.cn/img/www.fragrantica.asia/72b0a2159c324ddfab9736fc88076eb81523afb1.jpg" alt="观夏 Logo">
+                    </div>
+                    <div class="tag-corner">NO.14 BRAND STORY</div>
+                </div>
+                <div class="cover-text-content">
+                    <div class="cover-main-title">每天认识<br>一个品牌</div>
+                    <div class="cover-brand-name">观夏 To Summer</div>
+                    <div class="cover-sub-title">东方植物调的当代诗</div>
+                </div>
+                <div class="author-sign-wrap">
+                    <div class="author-sign">
+                        DESIGN BY <span>品牌收藏夹</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- P2: 品牌故事 -->
+        <div class="slide">
+            <div class="header">
+                <div class="header-title">品牌故事</div>
+                <div class="page-num">01</div>
+            </div>
+            <div class="content">
+                <div class="story-top-image">
+                    <div class="box-4-3">
+                        <!-- 观夏品牌视觉 -->
+                        <img src="https://kimi-web-img.moonshot.cn/img/www.growthhk.cn/5a222e3a4444aa7f2358d67a79ac741135fd7068.png" alt="观夏东方美学">
+                    </div>
+                </div>
+                <div class="story-body">
+                    <p><strong>留园一梦：</strong>2017年盛夏，苏州留园长廊的光影交错间，三位创始人——沈黎、Elvis刘惠璞与韩裔设计师Khoon，透过八棱花窗远眺庭院景致。静观夏天的东方意境令三人驻足，<strong>观夏（To Summer）</strong>由此诞生。八棱花窗的几何意象后来演变为品牌标志，寓意道家哲学的和谐之美。</p>
+                    <p><strong>东方香的觉醒：</strong>当国际品牌对东方香的理解还停留在龙涎香、麝香等浓郁远东调时，观夏深入挖掘中国人记忆中的清幽淡雅。从颐和金桂到昆仑煮雪，每款产品都是一个<strong>情感记忆的容器</strong>，承载着对故土、季节与成长的集体共鸣。</p>
+                    <p><strong>从网红到长红：</strong>2019年以晶石情绪香薰刷屏朋友圈，2020年推出100%植萃淡香水，2021年首款三重茶香水系列问世。2024年欧莱雅集团在华首笔投资投向观夏，明确将其定位为<strong>中国奢侈香水品牌</strong>，年营收突破数亿，成为东方香氛的标杆。</p>
+                </div>
+                <div class="story-quote">
+                    <p style="margin:0; font-weight: bold; color: var(--theme-color); font-size: 16px; text-align: center;">比起做产品，我们更擅长造境。</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- P3: 发展历程 -->
+        <div class="slide">
+            <div class="header">
+                <div class="header-title">发展历程</div>
+                <div class="page-num">02</div>
+            </div>
+            <div class="content">
+                <div class="history-container">
+                    <div class="history-line-through"></div>
+                    <div class="history-node">
+                        <div class="history-dot"></div>
+                        <div class="h-year">2017年</div>
+                        <div class="h-title">留园缘起</div>
+                        <p class="h-desc">三位创始人在苏州留园透过八棱花窗获得灵感，确立静观夏天的品牌内核。八边形符号成为品牌核心视觉，呼应古建花窗与太极八卦。</p>
+                    </div>
+                    <div class="history-node">
+                        <div class="history-dot"></div>
+                        <div class="h-year">2019年</div>
+                        <div class="h-title">战略转向东方</div>
+                        <p class="h-desc">9月正式将东方、自然、诗意确立为品牌理念。从植物香氛工作室升级为具备明确文化图景的东方香氛品牌，昆仑煮雪等明星产品诞生。</p>
+                    </div>
+                    <div class="history-node">
+                        <div class="history-dot"></div>
+                        <div class="h-year">2020-2021年</div>
+                        <div class="h-title">香水赛道突破</div>
+                        <p class="h-desc">2020年6月推出100%植萃淡香水；2021年4月三重茶香水系列问世，标志着观夏从空间香氛到东方香氛品牌的关键跃迁。</p>
+                        <div class="h-img-wrapper box-4-3">
+                            <!-- 观夏三重茶香水 -->
+                            <img src="https://image.qwenlm.ai/public_source/de380b40-f588-4a81-85cb-d2ccf5acd0f8/58212ace8-832c-4544-b30f-036802fe1a0b7512.png" alt="三重茶香水">
+                        </div>
+                    </div>
+                    <div class="history-node">
+                        <div class="history-dot"></div>
+                        <div class="h-year">2022-至今</div>
+                        <div class="h-title">东方归源与全球化</div>
+                        <p class="h-desc">2021年在云南景迈山成立东方归源工坊，萃取景迈普洱茶净油；2024年欧莱雅集团战略投资；2025年首店落户香港，开启国际化征程。</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- P4: 品牌内核 -->
+        <div class="slide">
+            <div class="header">
+                <div class="header-title">品牌内核</div>
+                <div class="page-num">03</div>
+            </div>
+            <div class="content">
+                <div class="core-grid">
+                    <div class="box-4-3">
+                        <!-- 观夏门店 -->
+                        <img src="https://kimi-web-img.moonshot.cn/img/www.sohodd.com/b4ba23ae7b9201ebac62f699b1604f6948fb5636.jpg" alt="观夏国子监门店">
+                    </div>
+                    <div class="box-4-3">
+                        <!-- 观夏产品意境 -->
+                        <img src="https://kimi-web-img.moonshot.cn/img/images.adsttc.com/a47ec265b5b64470e7ff108eed1fe48c6a65185b.jpg" alt="观夏品牌理念">
+                    </div>
+                </div>
+                <div class="core-item">
+                    <div class="core-title">1. 东方新摩登美学</div>
+                    <p class="core-text">避免简单的古风符号堆砌，以八边形为核心符号，以极简的国际设计语言融入东方元素（如竹节、玉壶春瓶、宋瓷），确立东方新摩登美学风格。主色调从粉色转为绿色，暗含观与自然的理念。</p>
+                </div>
+                <div class="core-item">
+                    <div class="core-title">2. 集体记忆的嗅觉转译</div>
+                    <p class="core-text">深入挖掘桂花、茉莉、艾草、普洱茶等承载国人共同记忆的本土香材。通过颐和金桂、福开森路等产品命名，将香气与地域记忆、四季时序、诗词典故深度绑定，创造情感记忆的容器。</p>
+                </div>
+                <div class="core-item">
+                    <div class="core-title">3. 历史建筑的空间叙事</div>
+                    <p class="core-text">摒弃标准化商场专柜，深耕城市肌理。北京国子监三进式四合院、上海百年西班牙老洋房，每家门店都强调与当地历史、文化的深度结合，实现老建筑的新生，让交易发生在有历史传承的建筑中。</p>
+                </div>
+                <div style="background: var(--theme-color); color: #fff; padding: 15px; text-align: center; margin-top: auto; border-radius: 4px;">
+                    <p style="margin:0; font-size: 13px; font-weight: bold; letter-spacing: 2px;">Your Eastern Scent 你的东方植物调</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- P5: 明星产品展示 (一) 晶石香薰 -->
+        <div class="slide">
+            <div class="header">
+                <div class="header-title">断货王：晶石情绪香薰</div>
+                <div class="page-num">04</div>
+            </div>
+            <div class="content">
+                <div class="grid-2x2">
+                    <!-- 昆仑煮雪 -->
+                    <div class="product-card">
+                        <div class="box-4-3"><img src="https://kimi-web-img.moonshot.cn/img/img06.weeecdn.com/0e6ecb339050267becaa1a5a1e9bce003d9640e7.png" alt="昆仑煮雪"></div>
+                        <div class="item-label">昆仑煮雪 · 品牌经典</div>
+                    </div>
+                    <!-- 仲夏雨夜 -->
+                    <div class="product-card">
+                        <div class="box-4-3"><img src="https://kimi-web-img.moonshot.cn/img/cdn.yamibuy.net/f4c72e85c58c9f9aeb780833e47f06563cdc1502.webp" alt="仲夏雨夜"></div>
+                        <div class="item-label">仲夏雨夜 · 紫水晶石</div>
+                    </div>
+                    <!-- 黑檀与猫 -->
+                    <div class="product-card">
+                        <div class="box-4-3"><img src="https://kimi-web-img.moonshot.cn/img/img06.weeecdn.com/7c41795916cabcf96e3618aa4da1e102896fab82.png" alt="黑檀与猫"></div>
+                        <div class="item-label">黑檀与猫 · 黑晶石</div>
+                    </div>
+                    <!-- 梅水煎茶 -->
+                    <div class="product-card">
+                        <div class="box-4-3"><img src="https://img01.yzcdn.cn/upload_files/2026/02/04/FrFUEFn5og2TT-ia-Bk8HL_yz91i.jpg?imageView2/2/w/750/h/0/q/75/format/jpg" alt="梅水煎茶"></div>
+                        <div class="item-label">松美术馆联名晶石香薰礼盒</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- P6: 明星产品展示 (二) 四季香薰 -->
+        <div class="slide">
+            <div class="header">
+                <div class="header-title">四季系列：时节限定</div>
+                <div class="page-num">05</div>
+            </div>
+            <div class="content">
+                <div class="grid-2x2">
+                    <!-- 颐和金桂 -->
+                    <div class="product-card">
+                        <div class="box-4-3"><img src="https://kimi-web-img.moonshot.cn/img/img08.weeecdn.net/4b54a095bb15e0fb771ada7d9493bf89b31f893f.auto" alt="颐和金桂"></div>
+                        <div class="item-label">颐和金桂 · 秋日京城</div>
+                    </div>
+                    <!-- 福开森路 -->
+                    <div class="product-card">
+                        <div class="box-4-3"><img src="https://kimi-web-img.moonshot.cn/img/img06.weeecdn.com/e65254997d0a4d41752abcf2e74a20169044215a.jpeg" alt="福开森路"></div>
+                        <div class="item-label">福开森路 · 上海玉兰</div>
+                    </div>
+                    <!-- 西溪桃花 -->
+                    <div class="product-card">
+                        <div class="box-4-3"><img src="https://kimi-web-img.moonshot.cn/img/qny.smzdm.com/dab1cfab6ab17e8376ba9ad5a413544819cfa3d4.png" alt="西溪桃花"></div>
+                        <div class="item-label">西溪桃花 · 春日江南</div>
+                    </div>
+                    <!-- 书院莲池 -->
+                    <div class="product-card">
+                        <div class="box-4-3"><img src="https://kimi-web-img.moonshot.cn/img/cdn.yamibuy.net/34a01e1991a8d479ecce32ea521ca9527f9caa5f.webp" alt="书院莲池"></div>
+                        <div class="item-label">书院莲池 · 文人雅趣</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- P7: 明星产品展示 (三) 香水系列 -->
+        <div class="slide">
+            <div class="header">
+                <div class="header-title">东方香水：茶与墨</div>
+                <div class="page-num">06</div>
+            </div>
+            <div class="content">
+                <div class="grid-2x2">
+                    <!-- 三重茶 -->
+                    <div class="product-card">
+                        <div class="box-4-3"><img src="https://kimi-web-img.moonshot.cn/img/fimgs.net/a64d9346d0d92404d5ccfe79f04596c13ef15291.jpg" alt="三重茶"></div>
+                        <div class="item-label">三重茶 · 茶香调</div>
+                    </div>
+                    <!-- 裸 -->
+                    <div class="product-card">
+                        <div class="box-4-3"><img src="https://kimi-web-img.moonshot.cn/img/fimgs.net/db9d8dfef73fc6d5c5ff94fd794ecdee31d5df95.jpg" alt="裸"></div>
+                        <div class="item-label">裸 · 肌肤之香</div>
+                    </div>
+                    <!-- 黑松墨 -->
+                    <div class="product-card">
+                        <div class="box-4-3"><img src="https://kimi-web-img.moonshot.cn/img/fimgs.net/82995579601a00839144fee75fe7252cde093a80.jpg" alt="黑松墨"></div>
+                        <div class="item-label">黑松墨 · 书卷气</div>
+                    </div>
+                    <!-- 苦尽橙 -->
+                    <div class="product-card">
+                        <div class="box-4-3"><img src="https://kimi-web-img.moonshot.cn/img/img08.weeecdn.net/4fb789ce210a1b202f975b206e467b79f420c860.auto" alt="苦尽橙"></div>
+                        <div class="item-label">空境研茶·东方哲学</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    
+</body>
+</html>

@@ -1,0 +1,136 @@
+{
+  "html": "C:\\Users\\Administrator\\Desktop\\小红书图文\\小红书商业模板-谷雨品牌.html",
+  "slides": 6,
+  "slots": {
+    "cover_logo": {
+      "w": 520,
+      "h": 120,
+      "found": true
+    },
+    "cover_hero_1": {
+      "w": 266,
+      "h": 502,
+      "found": true
+    },
+    "cover_hero_2": {
+      "w": 266,
+      "h": 502,
+      "found": true
+    },
+    "story_hero": {
+      "w": 530,
+      "h": 490,
+      "found": true
+    },
+    "timeline_1": {
+      "w": 200,
+      "h": 150,
+      "found": true
+    },
+    "product_01": {
+      "w": 255,
+      "h": 293,
+      "found": true
+    },
+    "product_02": {
+      "w": 255,
+      "h": 293,
+      "found": true
+    },
+    "product_03": {
+      "w": 255,
+      "h": 293,
+      "found": true
+    },
+    "product_04": {
+      "w": 255,
+      "h": 293,
+      "found": true
+    },
+    "product_05": {
+      "w": 255,
+      "h": 293,
+      "found": true
+    },
+    "product_06": {
+      "w": 255,
+      "h": 293,
+      "found": true
+    },
+    "product_07": {
+      "w": 255,
+      "h": 293,
+      "found": true
+    },
+    "product_08": {
+      "w": 255,
+      "h": 293,
+      "found": true
+    },
+    "product_09": {
+      "w": 255,
+      "h": 293,
+      "found": true
+    },
+    "product_10": {
+      "w": 255,
+      "h": 293,
+      "found": true
+    },
+    "product_11": {
+      "w": 255,
+      "h": 293,
+      "found": true
+    },
+    "product_12": {
+      "w": 255,
+      "h": 293,
+      "found": true
+    }
+  },
+  "overflow": [],
+  "text_fit": [
+    {
+      "slide": 1,
+      "headroom_px": 746,
+      "clipped": [],
+      "truncated": [],
+      "phantom_px": 0
+    },
+    {
+      "slide": 2,
+      "headroom_px": 751,
+      "clipped": [],
+      "truncated": [],
+      "phantom_px": 152
+    },
+    {
+      "slide": 3,
+      "headroom_px": 751,
+      "clipped": [],
+      "truncated": [],
+      "phantom_px": 0
+    },
+    {
+      "slide": 4,
+      "headroom_px": 751,
+      "clipped": [],
+      "truncated": [],
+      "phantom_px": 0
+    },
+    {
+      "slide": 5,
+      "headroom_px": 751,
+      "clipped": [],
+      "truncated": [],
+      "phantom_px": 0
+    },
+    {
+      "slide": 6,
+      "headroom_px": 751,
+      "clipped": [],
+      "truncated": [],
+      "phantom_px": 0
+    }
+  ]
+}
