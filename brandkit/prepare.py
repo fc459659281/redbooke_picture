@@ -19,6 +19,29 @@ from .scraper.site import crawl_site, save_crawl
 from .slots import build_slots
 
 
+def _fingerprint(path) -> bytes | None:
+    """16x16 灰度指纹，用来判"这是不是同一张图"。
+
+    图片搜索里同一张海报往往有好几个 URL，而且每个 URL 的字节都重新压过一遍
+    （实测两张"同一张"代言人海报：字节 sha1 不同，像素平均只差 1/255、最大 20）。
+    所以按 **URL 或 sha1 去重都抓不到**，只能按像素比。
+    """
+    try:
+        from PIL import Image
+
+        with Image.open(path) as im:
+            return im.convert("L").resize((16, 16)).tobytes()
+    except Exception:
+        return None
+
+
+def _same_picture(a: bytes | None, b: bytes | None, tol: float = 4.0) -> bool:
+    """两张指纹是不是同一张图。tol 是 16x16 灰度下的平均绝对差。"""
+    if not a or not b:
+        return False
+    return sum(abs(x - y) for x, y in zip(a, b)) / len(a) <= tol
+
+
 def augment_with_search(
     cfg: Config,
     run_dir: Path,
@@ -38,7 +61,7 @@ def augment_with_search(
     **不自动选定搜索结果**，除非它明显优于当前选择：搜索的相关性远不如官网素材可控，
     而且代言人图涉及艺人肖像，该由人点一下。
     """
-    from .assign import rank_candidates, score_for_slot
+    from .assign import image_key, rank_candidates, score_for_slot
     from .scraper.images import download_images
     from .scraper.search import queries_for, search_images
 
@@ -51,6 +74,15 @@ def augment_with_search(
         return report
 
     slots = {s.id: s for s in build_slots(max(len((crawl.get("series") or [])), 1))}
+    # 已被别的槽占用的图（含 auto_assign 刚定下来的那 5 个固定槽）。
+    # 搜索采纳必须查这个集合，否则两个代言人槽会各自挑中同一张海报。
+    used: set[str] = set()
+    prints: list[bytes] = []
+    for v in (assign.get("assign") or {}).values():
+        used |= image_key(v)
+        fp = _fingerprint(v.get("local")) if v.get("local") else None
+        if fp:
+            prints.append(fp)
     for slot_id in sorted(targets):
         slot = slots.get(slot_id)
         if slot is None:
@@ -68,8 +100,21 @@ def augment_with_search(
 
         records = download_images(cfg, run_dir, found, prefix=f"search_{slot_id}",
                                   referer="https://image.baidu.com/")
-        local = [r for r in records if r.get("local")]
-        ranked = rank_candidates(slot, local, crawl, limit=per_slot)
+        # 别的槽已经用掉的图不能再进候选，**同一批候选里的近似重复也去掉**。
+        # 这条以前漏了：两个代言人槽各查各的，各自都挑中同一张海报（百度上同一张
+        # 海报有多个 URL，每个都重压过一遍），于是封面上并排两张一模一样的代言人照。
+        # URL 和 sha1 都抓不到这种重复，只能按像素指纹比。
+        local: list[dict] = []
+        fresh: list[bytes] = []
+        for r in records:
+            if not r.get("local"):
+                continue
+            fp = _fingerprint(r["local"])
+            if any(_same_picture(fp, old) for old in (*prints, *fresh)):
+                continue
+            fresh.append(fp)
+            local.append(r)
+        ranked = rank_candidates(slot, local, crawl, limit=per_slot, exclude=used)
         current = (assign.get("assign") or {}).get(slot_id)
         report[slot_id] = {
             "queries": queries_for(slot_id, brand),
@@ -89,6 +134,10 @@ def augment_with_search(
         # 只有当搜索结果的当前分明显高于官网素材时才自动采纳
         if ranked and (current is None or ranked[0]["score"] > current.get("score", 0) + 1.0):
             assign.setdefault("assign", {})[slot_id] = ranked[0]
+            used |= image_key(ranked[0])
+            fp = _fingerprint(ranked[0].get("local"))
+            if fp:
+                prints.append(fp)
             report[slot_id]["adopted"] = True
             report[slot_id]["note"] = "搜索结果明显优于官网素材，已自动采纳（仍可在界面里换）"
             if slot_id in (assign.get("unfilled") or []):
@@ -109,8 +158,13 @@ def prepare_from_site(
     product_limit: int | None = None,
     with_search: bool = True,
     progress=None,
+    nav_fallback=None,
 ) -> dict:
-    """抓站并产出 plan.json。返回 plan。"""
+    """抓站并产出 plan.json。返回 plan。
+
+    nav_fallback 是可选的模型兜底（规则版认不出导航栏目时才会被调用），由调用方传进来——
+    这一层保持与 AI 无关，`--skip-ai` 下传 None 就一个模型调用都没有。
+    """
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
 
@@ -120,7 +174,7 @@ def prepare_from_site(
             progress(msg)
 
     note(f"抓取 {site_url}")
-    crawl = crawl_site(cfg, site_url)
+    crawl = crawl_site(cfg, site_url, nav_fallback=nav_fallback)
     save_crawl(run_dir, crawl)
     home = crawl.get("home")
     if not home or not home.ok:

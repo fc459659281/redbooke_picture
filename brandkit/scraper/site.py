@@ -36,6 +36,13 @@ _EXTRACT_JS = """() => {
         const src = img.currentSrc || img.src;
         if (!src) return;
         const r = img.getBoundingClientRect();
+        // logo 天生就小，会被 min_px 闸门整个滤掉（韩束官网的 logo 只有 240px 宽），
+        // 而 logo 槽没有别的来源，所以单独标出来让服务端放过它。
+        // 判据用**容器 class/id**，比 alt 可靠：韩束那个 logo 的 alt 是"韩束明星产品"，
+        // 名字里一个 logo 字样都没有。
+        const logoish = !!(img.closest('[class*="logo" i], [id*="logo" i]')
+                           || /logo/i.test(String(img.className || ''))
+                           || /logo/i.test(src));
         images.push({
             src: abs(src),
             alt: (img.alt || '').trim(),
@@ -43,6 +50,7 @@ _EXTRACT_JS = """() => {
             h: img.naturalHeight || 0,
             css_w: Math.round(r.width), css_h: Math.round(r.height),
             cls: String(img.className || '').slice(0, 60),
+            logo: logoish,
         });
     });
     // 背景图也算：品牌官网的主视觉常用 background-image
@@ -72,19 +80,28 @@ _EXTRACT_JS = """() => {
     // 不用"含且仅含一张图的 li"那种写法——产品列表里同一张图常在遮罩层里重复一次
     // （谷雨官网就是 div.img 和 div.mask 各一份），恰好一张图的规则会全部漏掉。
     // 以图为中心、按 src 去重，就不受这种重复影响。
-    // 名字优先取 alt（多数官网的 alt 就是干净的产品名），其次用邻近文字。
+    //
+    // 名字优先取 alt，但**占位 alt 不算**：韩束官网每张产品图的 alt 都是 "main"，
+    // 真名在容器的第一行（"377淡斑精华液"，第二行是卖点）。旧写法 alt || text
+    // 会让所有产品都叫 main。整块文字合起来当名字也不行——会超产品名的字数预算。
+    const ALT_JUNK = /^(main|image|img|pic|picture|photo|banner|swiper|slide|icon|logo|bg|thumb|default|图片|图标|主图|产品图)$/i;
     const cards = [];
     document.querySelectorAll('img').forEach(img => {
         const src = img.currentSrc || img.src;
         if (!src) return;
-        let el = img.parentElement, depth = 0, text = '';
+        let el = img.parentElement, depth = 0, text = '', first = '';
         while (el && depth < 6) {
-            const t = (el.innerText || '').replace(/\\s+/g, ' ').trim();
-            if (t.length >= 2 && t.length <= 90) { text = t; break; }
+            const raw = (el.innerText || '').trim();
+            const t = raw.replace(/\\s+/g, ' ').trim();
+            if (t.length >= 2 && t.length <= 90) {
+                text = t;
+                first = (raw.split('\\n').map(s => s.trim()).filter(Boolean)[0] || t).slice(0, 60);
+                break;
+            }
             el = el.parentElement; depth++;
         }
         const alt = (img.alt || '').trim();
-        const name = alt || text;
+        const name = ALT_JUNK.test(alt) ? (first || alt) : (alt || first);
         if (!name) return;
         const a = img.closest('a');
         cards.push({
@@ -206,17 +223,20 @@ def _clean_images(images: list[dict], min_px: int, base: str) -> list[dict]:
         key = src.split("?")[0]
         if key in seen:
             continue
-        # 尺寸判断：有 natural 尺寸就按它，没有（背景图）就按 CSS 尺寸
+        # 尺寸判断：有 natural 尺寸就按它，没有（背景图）就按 CSS 尺寸。
+        # **带 logo 标记的图不受这条限制**——logo 就这么大，300px 的闸门会把官网
+        # logo 整个滤掉，而 logo 槽没有别的来源（韩束官网的真 logo 只有 240px 宽）。
         w = img.get("w") or img.get("css_w") or 0
         h = img.get("h") or img.get("css_h") or 0
-        if max(w, h) and max(w, h) < min_px:
+        if not img.get("logo") and max(w, h) and max(w, h) < min_px:
             continue
         if not src.lower().split("?")[0].endswith(IMAGE_EXT) and "?" not in src:
             continue
         seen.add(key)
         out.append({"src": src, "alt": img.get("alt", ""), "w": w, "h": h,
                     "css": f"{img.get('css_w', 0)}x{img.get('css_h', 0)}",
-                    "cls": img.get("cls", ""), "page": base})
+                    "cls": img.get("cls", ""), "page": base,
+                    "logo": bool(img.get("logo"))})
     return out
 
 
@@ -285,35 +305,68 @@ def classify_nav(links: list[dict], keywords: dict) -> dict[str, str]:
     return result
 
 
+def _url_shape(url: str) -> str:
+    """URL 的形状：主机 + path，数字段通配，query/fragment 丢掉。
+
+    谷雨的系列页是 product/1.html、product/2.html——同形，只差数字段。
+    韩束的是 /list_14/?md=14、/list_15/?md=15——**只差在 query 上**，而旧写法把
+    pattern 锚定在完整 URL 上（`^https://kans\\.cn/list_\\d+$`），一个都匹配不上，
+    三个系列页全丢。带上主机是为了别把别站的 /product/2.html 也认成自家系列。
+    """
+    parsed = urlparse(url)
+    return f"{parsed.netloc}{re.sub(r'[0-9]+', 'N', parsed.path or '/')}"
+
+
 def find_series_pages(series_url: str, links: list[dict], limit: int = 3) -> list[dict]:
-    """从产品总览页里找出同形的系列子页。
+    """从产品总览页里找出系列子页。
 
     谷雨的产品总览在 product/1.html，各系列是 product/2.html、product/3.html、product/9.html。
-    它们路径同形、只差数字段，所以按"目录相同 + 文件名数字位通配"来认，
-    比按链接文字猜通用得多——而且这样拿到的每个系列页，正好对应卡片的一页产品。
+    这样拿到的每个系列页正好对应卡片的一页产品，系列名还能直接当页标题用。
+
+    两层判据，按顺序：
+      1. **同形**——与总览页的 URL 形状一致（数字段通配、忽略 query）
+      2. **兜底**——同站链接里文字含"系列"的，仅在第一层一无所获时启用
+
+    第二层是必要的：很多官网不写"产品中心"，直接把系列名挂在一级导航里
+    （韩束：377美白系列、X肽系列），而"产品系列"很可能被认成 /skin-care 这类品类页，
+    那种情况下形状匹配必然为空。误收（比如"品牌系列故事"）会进待复核清单，
+    不会静默进成品。
 
     返回 [{url, name}]，name 取链接文字（就是系列名）。
     """
-    base = series_url.rsplit("/", 1)[0] + "/" if "/" in series_url else ""
-    stem = series_url.rsplit("/", 1)[-1]
-    pattern = re.compile("^" + re.escape(base) + re.sub(r"\d+", r"\\d+", re.escape(stem)) + "$")
-
     out: list[dict] = []
     seen: set[str] = set()
-    for link in links:
+
+    def collect(link: dict) -> bool:
+        """收下一个链接，返回是否已经凑够 limit。"""
         href = link.get("href") or ""
-        if href == series_url or href in seen:
-            continue
-        if pattern.match(href):
-            seen.add(href)
-            out.append({"url": href, "name": (link.get("text") or "").strip()})
-        if len(out) >= limit:
-            break
+        if not href or href == series_url or href in seen:
+            return False
+        seen.add(href)
+        out.append({"url": href, "name": (link.get("text") or "").strip()})
+        return len(out) >= limit
+
+    shape = _url_shape(series_url)
+    for link in links:
+        if _url_shape(link.get("href") or "") == shape and collect(link):
+            return out
+
+    if not out:
+        for link in links:
+            text = link.get("text") or ""
+            if link.get("same_site") and "系列" in text and collect(link):
+                break
+
     return out
 
 
-def crawl_site(cfg: Config, site_url: str, *, max_pages: int = 6) -> dict:
-    """抓首页 + 语义页。返回 {home, pages, semantic, images}。"""
+def crawl_site(cfg: Config, site_url: str, *, max_pages: int = 6, nav_fallback=None) -> dict:
+    """抓首页 + 语义页。返回 {home, pages, semantic, images}。
+
+    nav_fallback(links, missing_roles) -> {角色: href} 是**可选**的模型兜底，
+    只在关键词规则有栏目没认出来时才调用（省一次调用）。这里不自己建模型客户端——
+    由调用方传进来，抓取层因此保持与 AI 无关，`--skip-ai` 下传 None 即可。
+    """
     keyword_map = {k: list(v) for k, v in (cfg.scrape.nav_keywords or {}).items()}
     result: dict = {"home": None, "pages": {}, "semantic": {}, "series": [],
                     "images": [], "cards": [], "errors": []}
@@ -326,6 +379,13 @@ def crawl_site(cfg: Config, site_url: str, *, max_pages: int = 6) -> dict:
             return result
 
         semantic = classify_nav(home.links, keyword_map)
+
+        missing = [r for r in keyword_map if r not in semantic]
+        if missing and nav_fallback is not None:
+            guessed = nav_fallback(home.links, missing) or {}
+            # 只收我们点名要的栏目：模型多给的键会让没认出来的栏目凭空长出来
+            semantic.update({k: v for k, v in guessed.items() if k in missing and v})
+
         result["semantic"] = semantic
 
         for role, url in list(semantic.items())[:max_pages]:

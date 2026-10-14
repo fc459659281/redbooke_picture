@@ -28,9 +28,16 @@ from pydantic import BaseModel
 from brandkit import compliance
 from brandkit.ai.client import AIClient, AIError
 from brandkit.ai.disambiguate import disambiguate
-from brandkit.assign import rank_candidates
+from brandkit.assign import image_key, rank_candidates
 from brandkit.config import load_config
-from brandkit.pipeline import apply_patch, new_run_dir, run_artifacts, split_run_name
+from brandkit.pipeline import (
+    apply_patch,
+    new_run_dir,
+    rel_for_web,
+    run_artifacts,
+    split_run_name,
+)
+from brandkit.prepare import plan_to_content
 from brandkit.render.shot import open_card, measure_text_fit
 from brandkit.slots import build_slots, slots_for_content
 from brandkit.run import stage_compose, stage_prepare, stage_refine, stage_render
@@ -182,8 +189,30 @@ def api_start(req: StartReq) -> dict:
     _run_stage(run_id, "prepare", lambda: stage_prepare(
         CFG, run_dir, req.site_url, req.brand,
         progress=lambda m: _log(run_id, m),
+        allow_ai=True,      # 规则认不出导航栏目时叫一次模型兜底（CLI 的 --skip-ai 传 False）
     ))
     return {"run_id": run_id}
+
+
+def _plan_slots(plan: dict | None) -> list[dict] | None:
+    """这个 run 实际有哪些槽位。
+
+    不能用 /api/config 那份 build_slots(template.product_pages)——那是"满配 3 页共 17 槽"
+    的规范表。某个品牌只认到 1 页产品、甚至一页都没认到时，界面还摆 17 个格子，
+    点进去必然 404，而且"已填 5/17"看起来像差得很多，其实一个都没少。
+    """
+    if not plan:
+        return None
+    return [
+        {"id": s.id, "label": s.label, "role": s.role, "required": s.required}
+        for s in slots_for_content(plan_to_content(plan))
+    ]
+
+
+def _product_slots(doc: dict | None) -> set[str]:
+    """一个 plan / content 里出现的产品槽 id 集合。"""
+    return {it.get("slot") for p in ((doc or {}).get("products") or {}).get("pages") or []
+            for it in (p.get("items") or []) if it.get("slot")}
 
 
 @app.get("/api/runs/{run_id}")
@@ -202,6 +231,11 @@ def api_status(run_id: str) -> dict:
         "error": job["error"],
         "has": art["has"],
         "updated_at": art["updated_at"],
+        "slots": _plan_slots(plan),
+        # 文案是不是这一次抓站之前写的。重抓站只重写 plan.json，**不碰 content.json**，
+        # 于是产品页还是旧的（常常一页都没有）——出图出来就是缺产品页的三页，
+        # 而界面上"文案已完成"看着一切正常。比 mtime 可靠：渲染也会回写 content.json。
+        "content_stale": bool(plan and content and _product_slots(content) != _product_slots(plan)),
         # card.html 的 mtime：前端据此决定要不要重载 iframe。今天是无条件用
         # ?t=Date.now() 重载，每次重载都会静默丢掉 iframe 里还没存的输入。
         "card_at": art["at"].get("card"),
@@ -212,7 +246,12 @@ def api_status(run_id: str) -> dict:
             "unfilled_slots": plan.get("unfilled_slots"),
             "image_review": plan.get("image_review"),
             "dropped_products": len(plan.get("dropped_products") or []),
-            "images": {k: {"alt": v.get("alt"), "score": v.get("score")}
+            "images": {k: {"alt": v.get("alt"), "score": v.get("score"),
+                           # 缩略图给的是 plan 里那张**原图**（images/pool/ 下的），
+                           # 不是 images/cropped/slot_*.jpg——预裁产物要到出图阶段才有，
+                           # 刚抓完站时那批文件根本不存在，界面于是整片格子全空，
+                           # 看起来像"什么都没抓到"。
+                           "preview": rel_for_web(run_dir, v.get("local"))}
                        for k, v in (plan.get("images") or {}).items()},
         },
         "compliance": _read_json(run_dir / "compliance.json"),
@@ -303,6 +342,27 @@ def api_render(run_id: str, jpeg: bool = False) -> dict:
 
 
 # ---------------- 选图 ----------------
+def _series_srcs_for_slot(plan: dict, crawl_js: dict, slot: str) -> set[str]:
+    """这个产品槽属于哪个系列页，把那页卡片的 src 收出来。
+
+    产品槽的候选必须来自它**自己那一页系列**。整池子里挑等于没挑：
+    产品槽在 `assign.PRODUCT_HINTS` 里没有任何文字线索，打分对每个产品槽都一样，
+    于是"点哪个产品槽看到的候选列表都完全相同"——挑来挑去就挑出重复的图。
+    """
+    heading = next(
+        (p.get("heading") for p in (plan.get("products") or {}).get("pages") or []
+         if any(it.get("slot") == slot for it in (p.get("items") or []))),
+        None,
+    )
+    if not heading:
+        return set()
+    for s in crawl_js.get("series") or []:
+        if (s.get("name") or "").strip() == heading.strip():
+            return {(c.get("src") or "").split("?")[0]
+                    for c in (s.get("cards") or []) if c.get("src")}
+    return set()
+
+
 @app.get("/api/runs/{run_id}/candidates/{slot}")
 def api_candidates(run_id: str, slot: str, limit: int = 12) -> dict:
     """某个槽位的候选图。供界面拖拽/点选换图。"""
@@ -311,7 +371,8 @@ def api_candidates(run_id: str, slot: str, limit: int = 12) -> dict:
     pool = _read_json(run_dir / "images" / "pool.json") or []
     if not plan:
         raise HTTPException(400, "先跑阶段 1")
-    slots = {s.id: s for s in build_slots(len(plan["products"]["pages"]) or 1)}
+    # 与界面上的网格同源，否则格子点得动、接口却不认这个槽位
+    slots = {s.id: s for s in slots_for_content(plan_to_content(plan))}
     target = slots.get(slot)
     if target is None:
         raise HTTPException(404, f"没有这个槽位：{slot}")
@@ -323,7 +384,20 @@ def api_candidates(run_id: str, slot: str, limit: int = 12) -> dict:
         "series": [{"url": s.get("url")} for s in (crawl_js.get("series") or [])],
         "home": type("P", (), {"url": (crawl_js.get("home") or {}).get("url")})(),
     }
-    ranked = rank_candidates(target, pool, crawl_like, limit=limit)
+    # 别的槽已经用掉的图不能再进候选——同一张图占两个槽就是"产品图重复"。
+    # 从前没传 exclude，于是产品槽的候选里永远躺着已经选过的那几张。
+    used: set[str] = set()
+    for sid, v in (plan.get("images") or {}).items():
+        if sid != slot:
+            used |= image_key(v)
+
+    scoped = pool
+    if slot.startswith("product_"):
+        want = _series_srcs_for_slot(plan, crawl_js, slot)
+        if want:
+            scoped = [e for e in pool if (e.get("src") or "").split("?")[0] in want] or pool
+
+    ranked = rank_candidates(target, scoped, crawl_like, limit=limit, exclude=used)
     current = (plan.get("images") or {}).get(slot) or {}
 
     # 官网图片池的候选
@@ -331,7 +405,7 @@ def api_candidates(run_id: str, slot: str, limit: int = 12) -> dict:
         {"local": c.get("local"), "src": c.get("src"), "alt": c.get("alt"),
          "score": c.get("score"), "reasons": c.get("reasons"),
          "dims": f"{c.get('w')}x{c.get('h')}" if c.get("w") else "",
-         "origin": "官网", "preview": _rel_for_web(run_dir, c.get("local"))}
+         "origin": "官网", "preview": rel_for_web(run_dir, c.get("local"))}
         for c in ranked
     ]
     # 搜索来的候选也要能选。只有官网素材的槽位（代言人那两张）就靠这批。
@@ -341,7 +415,7 @@ def api_candidates(run_id: str, slot: str, limit: int = 12) -> dict:
             "score": c.get("score"), "reasons": c.get("reasons"),
             "dims": c.get("dims"), "engine": c.get("engine"),
             "from_site": c.get("from_site"),
-            "origin": "搜索", "preview": _rel_for_web(run_dir, c.get("local")),
+            "origin": "搜索", "preview": rel_for_web(run_dir, c.get("local")),
         })
     # 混在一起后必须按分排序，否则最好的（常常是搜索来的）会排在官网候选后面，
     # 界面上第一眼看不出哪个好
@@ -356,15 +430,6 @@ def api_candidates(run_id: str, slot: str, limit: int = 12) -> dict:
         "pool_size": len(pool),
         "search_note": ((plan.get("search_candidates") or {}).get(slot, {}) or {}).get("note"),
     }
-
-
-def _rel_for_web(run_dir: Path, local: str | None) -> str | None:
-    if not local:
-        return None
-    try:
-        return "/runs/" + run_dir.name + "/" + Path(local).relative_to(run_dir).as_posix()
-    except ValueError:
-        return None
 
 
 @app.post("/api/runs/{run_id}/slot")
@@ -475,5 +540,11 @@ app.mount("/", StaticFiles(directory=str(HERE / "web"), html=True), name="web")
 if __name__ == "__main__":
     import uvicorn
 
-    print(f"工作台: http://127.0.0.1:8600   模型: {CFG.ai.model}")
-    uvicorn.run(app, host="127.0.0.1", port=8600, log_level="info")
+    print(f"工作台: http://localhost:8600   模型: {CFG.ai.model}")
+    # 开着 reload：这个进程把 brandkit 的模块**留在内存里**，改了抓取/打分逻辑不重启
+    # 就还是旧代码。曾经因此让用户点「重新抓站」跑出一份用旧逻辑抓的 plan
+    # （代言人位上仍是一张产品图），而界面上完全看不出来。
+    # 只认 .py：reload_dirs 是项目根，而 runs/ 下的图片/JSON 每次抓站都在写，
+    # 不过滤的话抓一半就被重启掉。
+    uvicorn.run("app:app", host="127.0.0.1", port=8600, log_level="info",
+                reload=True, reload_dirs=[str(HERE)], reload_includes=["*.py"])

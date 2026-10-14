@@ -117,6 +117,19 @@ def main(argv: list[str]) -> int:
         assert page.eval_on_selector("#btnRender", "el => el.disabled") is False, "有文案时渲染按钮该可用"
         assert has_card, "这个 run 有 card.html，预览却没挂上"
 
+        # 槽位缩略图不能有加载失败的。这条曾经漏过：图路径给的是 images/cropped/，
+        # 而那批文件要到出图阶段才生成，于是刚抓完站整片格子全空，
+        # 看起来像"一张图都没抓到"——而所有断言和单元测试都还是绿的。
+        # 真正管用的那条在下面的 V。
+        page.wait_for_timeout(2500)
+        thumbs = page.evaluate("""() => {
+            const imgs = [...document.querySelectorAll('#slots img')];
+            return {total: imgs.length, painted: imgs.filter(i => i.naturalWidth > 0).length};
+        }""")
+        print(f"R  槽位缩略图：{thumbs['painted']}/{thumbs['total']} 画出来了")
+        assert thumbs["painted"] == thumbs["total"], \
+            f"有 {thumbs['total'] - thumbs['painted']} 张缩略图没加载出来：{thumbs}"
+
         # ② 关掉标签页，从新标签页打开首页（只剩 localStorage 可依）
         page.close()
         page = watch(ctx.new_page())
@@ -209,6 +222,26 @@ def main(argv: list[str]) -> int:
             print(f"T  已切到 {others[0]}，URL hash 已更新")
         else:
             print("T  只有一个任务，跳过切换")
+
+        # --- V：槽位格子必须把已分配的图**画出来** ---
+        # 这条是补的：曾经图路径给 images/cropped/，而那批文件要到出图阶段才生成，
+        # 于是刚抓完站整片格子全空，看起来像"一张图都没抓到"，而当时所有断言都是绿的。
+        plan_run = newest_run(need_content=False)
+        page.goto(URL + "#run=" + plan_run, wait_until="networkidle")
+        page.wait_for_function("() => RUNNING === false", timeout=20000)
+        page.wait_for_timeout(4000)
+        v = page.evaluate("""() => {
+            const slots = [...document.querySelectorAll('#slots .slot')];
+            const imgs = [...document.querySelectorAll('#slots img')];
+            return {boxes: slots.length,
+                    filled: slots.filter(s => !s.classList.contains('empty')).length,
+                    imgs: imgs.length,
+                    painted: imgs.filter(i => i.naturalWidth > 0).length};
+        }""")
+        print(f"V  {plan_run}\n   格子={v['boxes']} 已填={v['filled']} img={v['imgs']} 画出来={v['painted']}")
+        assert v["filled"] > 0, "这个 run 的 plan 里有已分配的图，格子上却一个都没有"
+        assert v["imgs"] == v["filled"], f"已填 {v['filled']} 个槽，却只放了 {v['imgs']} 个 img"
+        assert v["painted"] == v["imgs"], f"有 {v['imgs'] - v['painted']} 张缩略图没画出来"
 
         assert not js_errors, f"页面 JS 报错: {js_errors}"
         print("\n通过：页面无 JS 报错。")

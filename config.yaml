@@ -54,11 +54,16 @@ scrape:
   scroll_pause_ms: 600
   page_timeout_ms: 45000
   use_tmall_jd: false      # v1 关闭
-  nav_keywords:            # Phase 1 规则版导航定位；Phase 2 由模型接管
+  nav_keywords:            # Phase 1 规则版导航定位；规则认不出的栏目由模型兜底（见 ai/nav_classify.py）
     品牌故事: [品牌故事, 关于我们, 关于, about, brand, story, 品牌介绍]
     品牌历程: [品牌历程, 发展历程, 品牌历史, 大事记, history, milestone]
     品牌荣誉: [品牌荣誉, 荣誉, 奖项, honor, award]
-    产品系列: [产品, 产品中心, 全部产品, 产品系列, product, products, shop]
+    # 很多官网不写"产品中心"，直接把品类名或系列名挂在一级导航里
+    # （韩束官网就是 护肤/彩妆/洗护/男士 + 377美白系列/X肽系列）。只认"产品"两个字
+    # 会整个漏掉，产品位全空——这是实际踩过的。
+    产品系列: [产品, 产品中心, 全部产品, 产品系列, 全部商品, 系列, 新品, 新品上市, 热销,
+              护肤, 彩妆, 洗护, 身体, 男士, 香氛, 香水,
+              product, products, shop, collection]
     联系: [联系, contact, 招聘, 加入我们]
 
 search:                    # 官网拿不到的图（代言人/主视觉）走图片搜索

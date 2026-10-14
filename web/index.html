@@ -120,6 +120,7 @@ iframe.busy{pointer-events:none;opacity:.6}
       <h2><span class="step">3</span>写文案<span class="state" id="st3"></span></h2>
       <p class="hint">模型只依据抓到的官网正文写，事实都要挂来源；产品名和产品图用官网的，不让模型改。</p>
       <button id="btnCompose" class="primary">生成文案</button>
+      <div id="staleNote" class="hint" style="margin-top:8px"></div>
       <div id="content" style="margin-top:12px"></div>
     </section>
 
@@ -139,6 +140,7 @@ iframe.busy{pointer-events:none;opacity:.6}
       <h2><span class="step">5</span>分配图片<span class="state" id="st5"></span></h2>
       <p class="hint">产品图靠官网产品系列页的"产品名 + 图"配对；其余槽位按比例与文字线索打分排序。点缩略图换图。</p>
       <div id="slots" class="slots"></div>
+      <div id="slotNote" class="hint" style="margin-top:8px"></div>
       <div id="picker" style="margin-top:12px"></div>
     </section>
 
@@ -310,7 +312,7 @@ function forgetRun(id) {
   RUN_ID = null; CARD_AT = null;
   $('metaRun').textContent = '';
   $('preview').src = 'about:blank';
-  for (const el of ['plan', 'content', 'comp', 'slots', 'picker', 'report', 'fit'])
+  for (const el of ['plan', 'content', 'comp', 'slots', 'slotNote', 'picker', 'report', 'fit', 'staleNote'])
     $(el).innerHTML = '';
   $('st4').textContent = ''; $('st5').textContent = '';
   setStage({running: false, stage: '', has: {}});
@@ -353,7 +355,14 @@ function setStage(s) {
   setBusy(!!s.running);
   const running = RUNNING ? s.stage : '';
   $('st2').textContent = running === 'prepare' ? '抓取中…' : (s.has.plan ? '已抓取' : '');
-  $('st3').textContent = running === 'compose' ? '生成中…' : (s.has.content ? '已完成' : '');
+  $('st3').textContent = running === 'compose' ? '生成中…'
+    : (s.has.content ? (s.content_stale ? '需要重写' : '已完成') : '');
+  // 重抓站只重写 plan.json，不碰 content.json —— 产品页还是旧的，出图会少整页产品，
+  // 而"文案已完成"看着一切正常。必须说出来。
+  $('staleNote').innerHTML = s.content_stale
+    ? '<span style="color:var(--warn)">文案是在这次抓站之前写的，产品页对不上'
+      + '（现在 plan 里有的产品，文案里没有）——点「生成文案」重写一遍再出图。</span>'
+    : '';
   $('st6').textContent = running === 'render' ? '渲染中…' : (s.has.png ? '已出图' : '');
   // 跑着的时候别的阶段按钮必须关掉，否则只会撞上"上一个阶段还在跑"/"先跑阶段 1"
   // 这种看不出下一步该干嘛的 400。
@@ -411,14 +420,28 @@ function renderPlan(s) {
 
 function renderSlots(s) {
   const images = (s.plan_summary || {}).images || {};
-  $('slots').innerHTML = SLOTS.map(sl => {
+  // 用这个任务**实际**的槽位表（服务端从 plan 推出来），不用全局那份"满配 17 槽"的
+  // 规范表：某个品牌只认到 1 页产品、甚至一页都没认到时，摆出 17 个格子只会让人
+  // 点一个 404 一个，而"已填 5/17"看着像差得很多，其实一个都没少。
+  const slots = s.slots || SLOTS;
+  $('slots').innerHTML = slots.map(sl => {
     const got = images[sl.id];
+    // 缩略图用 plan 里那张原图（服务端给的 preview），不用 images/cropped/：
+    // 预裁产物要到出图阶段才生成，刚抓完站时那批文件还不存在，于是整片格子全空——
+    // "是不是根本没抓到图"就是这么来的。原图路径永远在，CSS 的 object-fit 负责裁成方块。
+    const thumb = got && (got.preview
+      || `/runs/${encodeURIComponent(s.run_id)}/images/cropped/slot_${sl.id}.jpg`);
     return `<div class="slot ${got ? '' : 'empty'}" data-slot="${sl.id}" title="${esc(sl.role)}">
-      ${got ? `<img src="/runs/${encodeURIComponent(s.run_id)}/images/cropped/slot_${sl.id}.jpg" onerror="this.style.display='none'" alt="">` : ''}
+      ${thumb ? `<img src="${esc(thumb)}" onerror="this.style.display='none'" alt="">` : ''}
       <div class="lbl">${esc(sl.label)}${sl.required ? '' : ' (可选)'}</div></div>`;
   }).join('');
   [...$('slots').children].forEach(el => el.onclick = () => pickImage(el.dataset.slot, el));
-  $('st5').textContent = `已填 ${Object.keys(images).length}/${SLOTS.length}`;
+  $('st5').textContent = `已填 ${Object.keys(images).length}/${slots.length}`;
+  // 没有产品位就要说清楚，否则"已填 5/5"看起来像已经完成
+  $('slotNote').innerHTML = slots.some(sl => sl.id.startsWith('product_')) ? ''
+    : '<span style="color:var(--warn)">这个官网没认到产品页，所以没有产品位——'
+      + '出图会是封面 + 品牌故事 + 发展历程三页。产品页只能来自官网自己的产品/系列页，'
+      + '模型不替它编。</span>';
 }
 
 async function pickImage(slot, el) {

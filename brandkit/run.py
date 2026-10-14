@@ -18,6 +18,7 @@ from . import compliance
 from .ai.client import AIClient, AIError, InsufficientCredits
 from .ai.compose import compose, to_content
 from .ai.copy_pack import make_copy_pack, save_markdown
+from .ai.nav_classify import classify_nav as nav_classify
 from .ai.product_match import match_products
 from .config import Config
 from .pipeline import run_card
@@ -36,10 +37,32 @@ def _read(path: Path) -> dict:
 
 # --- 阶段 1 ---
 def stage_prepare(
-    cfg: Config, run_dir: Path, site_url: str, brand: str = "", progress=None
+    cfg: Config, run_dir: Path, site_url: str, brand: str = "",
+    progress=None, *, allow_ai: bool = True
 ) -> dict:
-    plan = prepare_from_site(cfg, run_dir, site_url, brand_name=brand, progress=progress)
-    return plan
+    """抓首页 + 语义页 → plan.json。
+
+    allow_ai=False 时一个模型调用都不发（`--skip-ai` 走这条）。
+    规则版关键词认不出的导航栏目才叫模型兜一次：多数站点根本走不到这一步，
+    但这正是"官网不写产品中心、直接把系列名挂导航里"的那类站点唯一的出路。
+    """
+    nav_fallback = None
+    if allow_ai:
+        def nav_fallback(links: list[dict], roles: list[str]) -> dict:
+            note = progress or (lambda m: None)
+            note("导航规则没认全，叫模型兜一次：" + "、".join(roles))
+            client = AIClient.from_config(cfg, log_path=run_dir / "ai_calls.jsonl")
+            try:
+                return nav_classify(client, links, roles)
+            except AIError as exc:
+                # 抓站不能因为网关没额度就整个失败——少认一个栏目，别的照抓
+                note(f"导航模型兜底不可用：{exc}")
+                return {}
+            finally:
+                client.close()
+
+    return prepare_from_site(cfg, run_dir, site_url, brand_name=brand,
+                             progress=progress, nav_fallback=nav_fallback)
 
 
 # --- 阶段 2 ---
@@ -181,7 +204,8 @@ def run_all(
     progress=None,
 ) -> dict:
     """从头跑完。skip_ai 时用抓取到的结构出一版只有图片没有文案的卡片。"""
-    plan = stage_prepare(cfg, run_dir, site_url, brand, progress=progress)
+    plan = stage_prepare(cfg, run_dir, site_url, brand, progress=progress,
+                         allow_ai=not skip_ai)
     content = {
         "brand": plan.get("brand") or {},
         "story": plan.get("story") or {},

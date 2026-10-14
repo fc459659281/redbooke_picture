@@ -128,6 +128,29 @@ def set_path(obj, path: str, value) -> bool:
     return True
 
 
+def rel_for_web(run_dir: Path, local: str | None) -> str | None:
+    """本地图片路径 → 浏览器能取的 `/runs/...` URL。
+
+    plan 里的 `local` 有**两种历史写法**，都要认：
+        绝对：`C:\\...\\runs\\<id>\\images\\pool\\x.png`
+        相对：`runs\\<id>\\images\\pool\\x.png`    （从项目根算）
+    只认绝对路径的话，相对的那种会静默变成"没有预览"——工作台里整片槽位格子全是空的，
+    看起来像一张图都没抓到，而且不报任何错。两种写法盘上都有。
+    """
+    if not local:
+        return None
+    p = Path(local)
+    try:
+        rel = p.relative_to(run_dir)
+    except ValueError:
+        parts = p.parts
+        if not p.is_absolute() and parts[:2] == ("runs", run_dir.name):
+            rel = Path(*parts[2:])
+        else:
+            return None
+    return "/runs/" + run_dir.name + "/" + rel.as_posix()
+
+
 def apply_patch(content: dict, texts: dict | None = None, images: dict | None = None) -> dict:
     """把工作台收来的改动写进 content，返回 {applied, skipped}。
 

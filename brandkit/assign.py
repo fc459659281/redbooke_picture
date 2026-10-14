@@ -50,18 +50,29 @@ MIN_PRODUCT_PX = 200
 
 # 每个槽位认哪些文字线索、优先哪个来源页
 SLOT_HINTS: dict[str, dict] = {
+    # strict = "这个槽的图必须是某样东西"：文字一条 want 都没命中的图不要，
+    # 宁可留空去走图片搜索，也不要塞一张"比例刚好但根本不是"的图。
+    # 只给这三个槽开——logo 槽必须真是 logo，代言人槽必须真是人。
+    # story_hero / timeline_1 是"一张对得上品牌/那场活动的图"，大横幅本来就合格，
+    # 开严格会把它们弄空。
     "cover_logo": {
         "want": ("logo", "标志", "品牌标识"),
         "pages": ("首页",),
         "penalty": ("slides/", "product/", "article/"),
+        "strict": True,
+        # 容器 class 里有 logo 也算命中。韩束官网的真 logo 在一个 <div class="logo">
+        # 里，而那张图的 alt 是"韩束明星产品"——光看文字永远认不出来。
+        "accept_flag": "logo",
     },
     "cover_hero_1": {
         "want": ("代言", "大使", "艺人", "形象", "合作", "全球品牌"),
         "pages": ("品牌故事", "首页"),
+        "strict": True,
     },
     "cover_hero_2": {
         "want": ("代言", "大使", "艺人", "形象", "合作"),
         "pages": ("品牌故事", "首页"),
+        "strict": True,
     },
     "story_hero": {
         "want": ("品牌", "形象", "故事", "科研", "研发", "实验室", "中国科技"),
@@ -96,6 +107,35 @@ def is_junk(entry: dict) -> bool:
     if path and _PATH_JUNK_RE.search(path):
         return True
     return False
+
+
+# 常见的**占位/导航**名字。它们出现在 alt 或文件名里，但永远不是产品名。
+#
+# 两类：一是图片占位符（韩束官网每张产品图的 alt 都是 "main"，真名在容器的第一行
+# 文字里）；二是页脚的社交/导航入口——系列页上那些 1920x1081 的 alt="about" 横幅
+# 能过尺寸和比例闸门，不挡就会变成"产品"。
+JUNK_NAMES = frozenset({
+    "main", "image", "img", "pic", "picture", "photo", "banner", "swiper", "slide",
+    "icon", "logo", "bg", "thumb", "thumbnail", "default", "untitled", "blank",
+    "about", "search", "wechat", "weibo", "weixin", "tianmao", "tmall", "taobao",
+    "qrcode", "erweima", "video", "share", "menu", "nav",
+    "图片", "图标", "主图", "产品图", "二维码", "微信", "微博", "分享",
+})
+
+
+def is_junk_name(name: str) -> bool:
+    """这个名字是不是个占位符，而不是产品名。
+
+    项目里原本没有针对"名字"的垃圾过滤——`is_junk` 只看图和 URL，于是
+    `alt="main"` 一路走到成品的标题栏里。这里补上。
+    """
+    n = (name or "").strip().lower()
+    if not n:
+        return True
+    if n in JUNK_NAMES:
+        return True
+    # 纯数字（文件名、序号），纯标点
+    return n.isdigit() or not any(ch.isalnum() or "一" <= ch <= "鿿" for ch in n)
 
 
 def ratio_score(img_ratio: float, target: float) -> float:
@@ -141,6 +181,22 @@ def _page_role(entry: dict, crawl: dict) -> str:
     if home and home.url == from_url:
         return "首页"
     return ""
+
+
+def want_hit(slot: Slot, entry: dict) -> str | None:
+    """这张图命中了槽位的哪个 want 关键词，没有就 None。
+
+    打分和采纳两边共用这一个判据——两处各写一遍就会打架。
+    """
+    hints = SLOT_HINTS.get(slot.id, PRODUCT_HINTS)
+    blob = " ".join(str(entry.get(k) or "") for k in ("name", "alt", "text")).lower()
+    hit = next((k for k in hints.get("want", ()) if k in blob), None)
+    if hit:
+        return hit
+    # 有些槽靠"容器标记"比靠文字可靠：韩束官网的真 logo 在一个 <div class="logo">
+    # 里，而那张图的 alt 是"韩束明星产品"，名字里一个 logo 字样都没有。
+    flag = hints.get("accept_flag")
+    return f"{flag}标记" if flag and entry.get(flag) else None
 
 
 def score_for_slot(slot: Slot, entry: dict, crawl: dict) -> tuple[float, list[str]]:
@@ -206,7 +262,7 @@ def score_for_slot(slot: Slot, entry: dict, crawl: dict) -> tuple[float, list[st
         else:
             reasons.append(f"分辨率不足（{min(w, h)}px < 目标 {need}px）")
 
-    hit = next((k for k in hints.get("want", ()) if k in blob), None)
+    hit = want_hit(slot, entry)
     if hit:
         score += 1.5
         reasons.append(f"文字含「{hit}」")
@@ -228,16 +284,33 @@ def score_for_slot(slot: Slot, entry: dict, crawl: dict) -> tuple[float, list[st
     return score, reasons
 
 
+def image_key(entry: dict) -> set[str]:
+    """一张图的身份：源 URL（去掉 query）+ 本地文件名。
+
+    两个都要，是因为 plan 里**手动选的图没有 src，只有 local**
+    （见 app.py 的 api_set_slot）。只看 src 会漏掉手动选的那些，
+    于是"已被占用"判不出来，同一个槽位的图又出现在别的槽位候选里。
+    """
+    keys: set[str] = set()
+    src = str(entry.get("src") or "")
+    if src:
+        keys.add(src.split("?")[0])
+    local = str(entry.get("local") or "")
+    if local:
+        keys.add(local.replace("\\", "/").rsplit("/", 1)[-1])
+    return keys
+
+
 def rank_candidates(
     slot: Slot, pool: list[dict], crawl: dict, limit: int = 8, exclude: set[str] | None = None
 ) -> list[dict]:
-    """按适配度排序候选。exclude 里的 src 已被别的槽占用——同一张图不该占两个槽。"""
+    """按适配度排序候选。exclude 里的图已被别的槽占用——同一张图不该占两个槽。"""
     exclude = exclude or set()
     scored = []
     for entry in pool:
         if not entry.get("local"):
             continue
-        if (entry.get("src") or "").split("?")[0] in exclude:
+        if image_key(entry) & exclude:
             continue
         s, reasons = score_for_slot(slot, entry, crawl)
         scored.append({**entry, "score": round(s, 3), "reasons": reasons})
@@ -261,7 +334,11 @@ def is_product_card(card: dict, series_name: str = "") -> bool:
         return False
     if w / h > BANNER_RATIO:
         return False
-    name = (card.get("name") or "").strip()
+    # 名字是占位符的也否掉：系列页顶部的横幅常常 alt="about"，尺寸和比例都过得去，
+    # 不挡住就会当成一个叫 about 的产品。
+    name = (card.get("name") or "").strip() or (card.get("alt") or "").strip()
+    if is_junk_name(name):
+        return False
     if series_name and (name == series_name or series_name in name or name in series_name):
         return False
     return True
@@ -285,8 +362,13 @@ def products_from_series(crawl: dict, max_pages: int = MAX_PAGES) -> list[dict]:
             if not src or src in seen:
                 continue
             seen.add(src)
-            # 优先用 alt：多数官网的 alt 就是干净的产品名
-            name = (card.get("alt") or "").strip() or (card.get("name") or "").strip()
+            # 用抓取器已经解析好的 name：它会把占位 alt 换成容器第一行的真名
+            # （韩束官网每张产品图都是 alt="main"）。alt 只在 name 缺失时兜底——
+            # 偏好逻辑只留一份，两处各写一遍就会打架。
+            name = (card.get("name") or "").strip()
+            if is_junk_name(name):
+                alt = (card.get("alt") or "").strip()
+                name = "" if is_junk_name(alt) else alt
             items.append({"name": name, "src": src})
         if items:
             pages.append({"heading": series_name or "明星产品", "items": items})
@@ -294,30 +376,47 @@ def products_from_series(crawl: dict, max_pages: int = MAX_PAGES) -> list[dict]:
 
 
 def build_product_pages(crawl: dict, max_pages: int = MAX_PAGES) -> dict:
-    """按分页规则把产品切片，并报告被丢弃的。"""
-    from .layout import dropped_items, split_items
+    """按分页规则把产品切片，并报告被丢弃的。
 
+    **分页在单个系列内部做**——一页就是一个系列，页标题才和页里的产品对得上。
+
+    从前是把所有系列的产品**拍平**、再按 4 个一组重切，标题却按系列顺序取：
+    只有"每个系列恰好 4 个产品"时才碰巧正确（谷雨正好是 3 系列 × 4），
+    换成每系列七八个的韩束就整页错位——标题写"玻色因紫金系列"，
+    里面全是美白抚纹的产品，图和名还都来自另一个系列页。
+    """
     raw_pages = products_from_series(crawl, max_pages)
-    flat = [item for p in raw_pages for item in p["items"]]
-    if not flat:
+    live = [p for p in raw_pages if p["items"]]
+    if not live:
         return {"pages": [], "dropped": [], "headings": []}
 
-    sizes = distribute(len(flat), max_pages)
     pages: list[dict] = []
-    cursor = 0
-    headings = [p["heading"] for p in raw_pages]
-    for i, size in enumerate(sizes):
-        chunk = flat[cursor : cursor + size]
-        cursor += size
-        heading = headings[i] if i < len(headings) else ""
-        if len(sizes) > len(headings) and i >= len(headings):
-            heading = headings[-1] if headings else ""
-        pages.append({"heading": heading or "明星产品", "items": chunk})
+    dropped: list[dict] = []
+    budget = max_pages
+    remaining = len(live)
+    for raw in live:
+        items = raw["items"]
+        if budget <= 0:
+            dropped.extend(items)
+            remaining -= 1
+            continue
+        # 系列多就一页一个（三个系列正好三页）；系列少（比如只有一个）
+        # 就把省下来的页给它，别白白丢掉产品
+        n_pages = max(1, min(budget, budget // remaining))
+        sizes = distribute(len(items), n_pages)
+        cursor = 0
+        for size in sizes:
+            pages.append({"heading": raw["heading"] or "明星产品",
+                          "items": items[cursor : cursor + size]})
+            cursor += size
+        budget -= len(sizes)
+        remaining -= 1
+        dropped.extend(items[cursor:])
 
     return {
         "pages": pages,
-        "dropped": dropped_items(flat, max_pages),
-        "headings": headings,
+        "dropped": dropped,
+        "headings": [p["heading"] for p in raw_pages],
     }
 
 
@@ -347,13 +446,20 @@ def auto_assign(
         if slot.id.startswith("product_"):
             continue  # 产品槽由 build_product_pages 的配对结果直接给
         ranked = rank_candidates(slot, pool, crawl, exclude=used)
+        hints = SLOT_HINTS.get(slot.id, PRODUCT_HINTS)
+        # strict 槽（logo、代言人）：只在**文字命中 want** 的图里挑。
+        # 一条都没命中就留空——留空会走图片搜索（SLOT_QUERIES 里有代言人那两条），
+        # 而从前这类图靠比例就能拿 6.6 分被采纳（比例权重 5.0，文字命中只加 1.5），
+        # 于是代言人位上摆的是一张产品图。
+        if hints.get("strict"):
+            ranked = [r for r in ranked if want_hit(slot, r)]
         candidates[slot.id] = ranked
         # 分数太低不如不填——宁可留占位让人工补，也不塞一张无关的图
         if not ranked or ranked[0]["score"] < 1.5:
             unfilled.append(slot.id)
             continue
         best = ranked[0]
-        used.add((best.get("src") or "").split("?")[0])
+        used |= image_key(best)
         assign[slot.id] = best
 
         if slot.crop and _img_ratio(best):
