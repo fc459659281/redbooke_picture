@@ -105,9 +105,14 @@ def search_images(query: str, limit: int = 20, engines: tuple[str, ...] = ("baid
 
 
 # 每个槽位搜什么词。用品牌名 + 人物/形象线索。
+#
+# 代言人那两个槽刻意要**干净人像**：以前第二个词写的是"代言人 海报"，
+# 等于直接点名要海报——返回的全是带大字标题、京东角标、二维码的营销 KV。
+# 改成"写真 / 高清"这类偏向人像本身的词。真正的兜底是打分里的
+# prefer_clean（见 assign.SLOT_HINTS），因为搜索总会混进海报。
 SLOT_QUERIES: dict[str, list[str]] = {
-    "cover_hero_1": ["{brand} 品牌代言人", "{brand} 代言人 海报"],
-    "cover_hero_2": ["{brand} 全球代言人", "{brand} 品牌大使"],
+    "cover_hero_1": ["{brand} 品牌代言人 写真", "{brand} 代言人 高清"],
+    "cover_hero_2": ["{brand} 全球代言人 写真", "{brand} 品牌大使 高清"],
     "story_hero": ["{brand} 品牌形象", "{brand} 品牌大片"],
     "timeline_1": ["{brand} 品牌活动 现场", "{brand} 发布会"],
 }

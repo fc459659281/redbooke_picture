@@ -42,6 +42,29 @@ def _same_picture(a: bytes | None, b: bytes | None, tol: float = 4.0) -> bool:
     return sum(abs(x - y) for x, y in zip(a, b)) / len(a) <= tol
 
 
+def _top_edge(path) -> float | None:
+    """顶部 18% 的边缘密度（0-255）。用来判"这张图上面是不是压了字"。
+
+    营销海报的标题、品牌 logo、平台角标都堆在顶部；干净人像的顶部通常是纯背景。
+    实测韩束 30 张代言人候选：干净人像 **5.5**，最终选中的那张海报 **17.2**，
+    带京东角标的高达 25~52。不用 OCR、也不依赖视觉模型（那个额度常年不够）。
+
+    返回值放进候选记录里，由 `assign.score_for_slot` 按槽位的 prefer_clean 决定扣分。
+    """
+    try:
+        from PIL import Image, ImageFilter, ImageStat
+
+        with Image.open(path) as im:
+            g = im.convert("L")
+            g.thumbnail((220, 400))
+            e = g.filter(ImageFilter.FIND_EDGES)
+            w, h = e.size
+            band = e.crop((0, 0, w, max(1, int(h * 0.18))))
+            return round(ImageStat.Stat(band).mean[0], 1)
+    except Exception:
+        return None
+
+
 def augment_with_search(
     cfg: Config,
     run_dir: Path,
@@ -61,7 +84,14 @@ def augment_with_search(
     **不自动选定搜索结果**，除非它明显优于当前选择：搜索的相关性远不如官网素材可控，
     而且代言人图涉及艺人肖像，该由人点一下。
     """
-    from .assign import image_key, rank_candidates, score_for_slot
+    from .assign import (
+        PRODUCT_HINTS,
+        SLOT_HINTS,
+        image_key,
+        rank_candidates,
+        score_for_slot,
+        want_hit,
+    )
     from .scraper.images import download_images
     from .scraper.search import queries_for, search_images
 
@@ -114,7 +144,15 @@ def augment_with_search(
                 continue
             fresh.append(fp)
             local.append(r)
+        for r in local:
+            r["top_edge"] = _top_edge(r["local"])
         ranked = rank_candidates(slot, local, crawl, limit=per_slot, exclude=used)
+        # strict 槽（logo、代言人）在**搜索侧**也要过同一道闸：搜索结果的 alt 是
+        # 搜索引擎给的标题，同样能判 want。不加这一步，一张"KANS 品牌手册鉴赏"
+        # 的海报、甚至一瓶产品图，都可能因为比例合适被选进代言人位。
+        hints = SLOT_HINTS.get(slot.id, PRODUCT_HINTS)
+        if hints.get("strict"):
+            ranked = [r for r in ranked if want_hit(slot, r)]
         current = (assign.get("assign") or {}).get(slot_id)
         report[slot_id] = {
             "queries": queries_for(slot_id, brand),
@@ -123,6 +161,7 @@ def augment_with_search(
                 {"local": c.get("local"), "src": c.get("src"), "alt": c.get("alt"),
                  "score": c.get("score"), "reasons": c.get("reasons"),
                  "dims": f"{c.get('w')}x{c.get('h')}",
+                 "top_edge": c.get("top_edge"),
                  # 带上来源：搜索来的图可能带社交平台水印或有版权问题，
                  # 界面要把出处显示出来，人才判断得了
                  "engine": c.get("engine"), "from_site": c.get("from_site")}
@@ -231,6 +270,8 @@ def prepare_from_site(
             "local": entry.get("local"), "src": entry.get("src"),
             "alt": entry.get("alt"), "score": entry.get("score"),
             "reasons": entry.get("reasons"),
+            # 顶部边缘密度（"这张图上面有没有压字"），留着便于复核为什么选了这张
+            "top_edge": entry.get("top_edge"),
         }
     for page in product_pages_out:
         for item in page["items"]:

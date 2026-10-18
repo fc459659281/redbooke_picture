@@ -85,6 +85,7 @@ iframe.busy{pointer-events:none;opacity:.6}
   <h1>小红书品牌卡片工作台</h1>
   <select id="taskList" title="打开一个已有任务"><option value="">（还没有任务）</option></select>
   <span class="grow"></span>
+  <span class="meta" id="staleWarn" style="color:var(--bad)"></span>
   <span class="meta" id="metaModel"></span>
   <span class="meta" id="metaRun"></span>
 </header>
@@ -232,6 +233,11 @@ function rememberedRun() {
   SLOTS = cfg.slots;
   $('metaModel').textContent = `model=${cfg.model}  vision=${cfg.vision_matcher ? 'on' : 'off'}`;
   $('metaModel').title = JSON.stringify(cfg.budgets, null, 1);
+  // 服务进程用的是改代码之前的模块 —— 点任何阶段都会被后端挡住，先说清楚为什么
+  if (cfg.stale_code) {
+    $('staleWarn').textContent = `旧代码（${cfg.stale_code} 后改过 .py）· 重启 python app.py`;
+    $('staleWarn').title = '工作台把模块留在内存里，改了 .py 不重启就还是旧的';
+  }
   await loadTasks();
   const r = rememberedRun();
   if (r) await openRun(r);   // 刷新或重开页面，自动回到上次的任务

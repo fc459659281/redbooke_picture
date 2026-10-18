@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import shutil
 import threading
+import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -53,6 +54,35 @@ _LOCK = threading.Lock()
 # content.json 是"读-改-写"，而自动暂存之后它变成周期性写入：防抖触发和切后台 flush
 # 可能重叠，不加锁会丢一份补丁。与 JOBS 的 _LOCK 分开，别互相等。
 _WRITE_LOCK = threading.Lock()
+SERVER_STARTED = time.time()
+
+
+def _stale_code() -> str | None:
+    """进程启动之后 .py 又被改过 → 内存里的模块已经是旧的了。
+
+    这类"改了代码没重启"曾经让用户点「重新抓站」跑出一份用旧逻辑抓的 plan
+    （代言人位上仍是一张产品图），而界面上完全看不出来。宁可挡住并说清楚，
+    也不要静默用旧代码跑。
+
+    不依赖 uvicorn 的 --reload：本机实测它只触发了第一次，之后改 .py 不再重启，
+    那种"有时生效"的保护比没有更糟。
+    """
+    # 只看**服务真正会加载的**文件：app.py、config.yaml、brandkit/**。
+    # 扫整个项目会把 tools/ 和随手放的脚本也算进去，一次误报就把阶段全挡了
+    # （第一次实现就栽在这上面：自己建了个临时 .py 当验证脚本，结果把接口挡成 503）。
+    watched = [HERE / "app.py", HERE / "config.yaml"]
+    watched += list((HERE / "brandkit").rglob("*.py"))
+    newest = 0.0
+    for p in watched:
+        if "__pycache__" in p.parts:
+            continue
+        try:
+            newest = max(newest, p.stat().st_mtime)
+        except OSError:
+            pass
+    if newest > SERVER_STARTED + 2.0:
+        return datetime.fromtimestamp(newest).strftime("%m-%d %H:%M:%S")
+    return None
 
 
 # ---------------- 任务状态 ----------------
@@ -75,6 +105,13 @@ def _log(run_id: str, msg: str) -> None:
 
 def _run_stage(run_id: str, stage: str, fn) -> None:
     """在线程池里跑一个阶段。失败要把原始错误留在状态里，不要吞掉。"""
+    stale = _stale_code()
+    if stale:
+        raise HTTPException(
+            503,
+            f"工作台跑的是旧代码：{stale} 之后改过 .py，但这个进程还加载着改之前的模块。"
+            "重启一下 `python app.py` 再点——否则这一阶段会用旧逻辑跑。",
+        )
     job = _job(run_id)
     if job["running"]:
         raise HTTPException(409, f"上一个阶段还在跑：{job['stage']}")
@@ -162,6 +199,8 @@ def api_config() -> dict:
             for s in slots
         ],
         "runs": sorted([p.name for p in CFG.runs_dir.glob("*") if p.is_dir()], reverse=True)[:40],
+        # 前端据此提示"服务是旧代码，重启一下"——比让人对着奇怪的结果猜要好
+        "stale_code": _stale_code(),
     }
 
 
@@ -541,10 +580,4 @@ if __name__ == "__main__":
     import uvicorn
 
     print(f"工作台: http://localhost:8600   模型: {CFG.ai.model}")
-    # 开着 reload：这个进程把 brandkit 的模块**留在内存里**，改了抓取/打分逻辑不重启
-    # 就还是旧代码。曾经因此让用户点「重新抓站」跑出一份用旧逻辑抓的 plan
-    # （代言人位上仍是一张产品图），而界面上完全看不出来。
-    # 只认 .py：reload_dirs 是项目根，而 runs/ 下的图片/JSON 每次抓站都在写，
-    # 不过滤的话抓一半就被重启掉。
-    uvicorn.run("app:app", host="127.0.0.1", port=8600, log_level="info",
-                reload=True, reload_dirs=[str(HERE)], reload_includes=["*.py"])
+    uvicorn.run(app, host="127.0.0.1", port=8600, log_level="info")

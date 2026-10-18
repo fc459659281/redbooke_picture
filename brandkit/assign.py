@@ -44,6 +44,11 @@ _WORD_JUNK_RE = re.compile(
 # 横幅图的比例下限：产品图是竖版或近方，宽高比超过这个值的一律不是产品
 BANNER_RATIO = 2.0
 
+# "顶部压了字"的边缘密度阈值（0-255，算法见 prepare._top_edge）。
+# 实测韩束的代言人候选：干净人像 5.5、海报 17.2、带平台角标的 25~52。
+# 取 16 是让干净人像和"只有一点点水印"的都能留下，把真正的营销海报压下去。
+TEXT_BAND_EDGE = 16.0
+
 # 产品图的最小边长。真实产品照至少这个尺寸——这条比关键词可靠，
 # 页脚的社交图标往往连 naturalWidth 都是 0。
 MIN_PRODUCT_PX = 200
@@ -68,11 +73,13 @@ SLOT_HINTS: dict[str, dict] = {
         "want": ("代言", "大使", "艺人", "形象", "合作", "全球品牌"),
         "pages": ("品牌故事", "首页"),
         "strict": True,
+        "prefer_clean": True,     # 用户要"干净人像"：顶部压着标题/角标的海报降权
     },
     "cover_hero_2": {
         "want": ("代言", "大使", "艺人", "形象", "合作"),
         "pages": ("品牌故事", "首页"),
         "strict": True,
+        "prefer_clean": True,
     },
     "story_hero": {
         "want": ("品牌", "形象", "故事", "科研", "研发", "实验室", "中国科技"),
@@ -266,6 +273,14 @@ def score_for_slot(slot: Slot, entry: dict, crawl: dict) -> tuple[float, list[st
     if hit:
         score += 1.5
         reasons.append(f"文字含「{hit}」")
+
+    # 用户要"纯净整洁"的代言人图：顶部压着大标题/平台角标的海报降权。
+    # 这里只降权、不淘汰——候选里要是全带字，总得留一张能用的。
+    if hints.get("prefer_clean"):
+        edge = entry.get("top_edge")
+        if edge is not None and edge > TEXT_BAND_EDGE:
+            score -= 2.5
+            reasons.append(f"顶部文字/logo 多（边缘 {edge:.0f}）")
 
     role = _page_role(entry, crawl)
     if role and role in hints.get("pages", ()):

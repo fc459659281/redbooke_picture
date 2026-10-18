@@ -486,6 +486,38 @@ def test_picture_fingerprint() -> None:
         check("读不出来的路径返回 None", _fingerprint(tmp / "nope.png") is None)
 
 
+def test_top_edge() -> None:
+    print("\n[顶部文字信号]")
+    # 用户要"纯净整洁"的代言人图。海报的标题/角标都堆在顶部，干净人像顶部是纯背景。
+    # 没有 OCR、也不依赖视觉模型（那个额度常年不够），用顶部边缘密度近似。
+    import tempfile
+
+    from PIL import Image, ImageDraw
+
+    from brandkit.assign import TEXT_BAND_EDGE
+    from brandkit.prepare import _top_edge
+
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        clean = Image.new("RGB", (500, 900), (180, 30, 40))
+        ImageDraw.Draw(clean).ellipse((120, 300, 380, 800), fill=(240, 220, 200))
+        cp = tmp / "clean.jpg"
+        clean.save(cp, quality=92)
+
+        poster = clean.copy()
+        d2 = ImageDraw.Draw(poster)
+        for y in range(30, 150, 26):
+            d2.rectangle((60, y, 440, y + 14), fill=(255, 255, 255))
+        pp = tmp / "poster.jpg"
+        poster.save(pp, quality=92)
+
+        e_clean, e_poster = _top_edge(cp), _top_edge(pp)
+        print(f"  clean={e_clean}  poster={e_poster}  阈值={TEXT_BAND_EDGE}")
+        check("干净图低于阈值", e_clean is not None and e_clean < TEXT_BAND_EDGE, str(e_clean))
+        check("压了标题的图高于阈值", e_poster is not None and e_poster > TEXT_BAND_EDGE, str(e_poster))
+        check("读不出来的路径返回 None", _top_edge(tmp / "nope.png") is None)
+
+
 def main() -> int:
     print("=" * 60)
     print("自检")
@@ -504,6 +536,7 @@ def main() -> int:
     test_image_key()
     test_strict_slots()
     test_picture_fingerprint()
+    test_top_edge()
     try:
         test_elastic_render()
     finally:
