@@ -201,6 +201,31 @@ class AIClient:
                 f.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
     # --- 上层 ---
+    def list_models(self) -> list[str]:
+        """网关支持的模型 id（OpenAI 兼容的 GET /models）。
+
+        给工作台的模型选择器用。网关没起、没实现该端点、或返回形状不对都抛
+        AIError——界面据此降级成"手填模型名"，不能因为列不出模型就不让换。
+        """
+        url = f"{self.base_url}/models"
+        try:
+            resp = self._http().get(url)
+        except httpx.HTTPError as exc:
+            raise AIError(f"连不上模型网关 {self.base_url}：{exc}") from exc
+        if resp.status_code != 200:
+            raise AIError(f"网关 /models 返回 HTTP {resp.status_code}：{resp.text[:200]}")
+        try:
+            payload = resp.json()
+        except ValueError as exc:
+            raise AIError(f"网关 /models 返回的不是 JSON：{resp.text[:200]}") from exc
+        items = payload.get("data") if isinstance(payload, dict) else payload
+        ids = sorted({
+            str(item.get("id")).strip()
+            for item in (items or [])
+            if isinstance(item, dict) and item.get("id")
+        })
+        return ids
+
     def chat(
         self,
         messages: list[dict],

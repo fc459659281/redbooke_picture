@@ -30,7 +30,7 @@ from brandkit import compliance
 from brandkit.ai.client import AIClient, AIError
 from brandkit.ai.disambiguate import disambiguate
 from brandkit.assign import image_key, rank_candidates
-from brandkit.config import load_config
+from brandkit.config import load_config, save_local_overrides
 from brandkit.pipeline import (
     apply_patch,
     new_run_dir,
@@ -184,14 +184,36 @@ class SlotImageReq(BaseModel):
     url: str | None = None
 
 
+class ModelReq(BaseModel):
+    model: str
+    vision_model: str | None = None
+    vision_matcher: bool | None = None
+    base_url: str | None = None
+    token: str | None = None
+
+
+class ModelProbeReq(BaseModel):
+    # 只用于"按输入框里的地址和 key 试一次能不能列出模型"，不落盘
+    base_url: str | None = None
+    token: str | None = None
+
+
 # ---------------- 基础信息 ----------------
+def _token_set() -> bool:
+    return bool(str(CFG.ai.token or "").strip())
+
+
 @app.get("/api/config")
 def api_config() -> dict:
     slots = build_slots(int(CFG.template.product_pages))
     return {
         "account_name": CFG.account_name,
         "model": CFG.ai.model,
+        "vision_model": CFG.ai.vision_model,
         "vision_matcher": bool(CFG.ai.vision_matcher),
+        "base_url": CFG.ai.base_url,
+        # 不回传 key 本身：界面只知道"设没设"，留空即不修改
+        "token_set": _token_set(),
         "budgets": CFG.as_dict().get("copy_budget"),
         "slots": [
             {"id": s.id, "page": s.page, "label": s.label, "role": s.role,
@@ -202,6 +224,117 @@ def api_config() -> dict:
         # 前端据此提示"服务是旧代码，重启一下"——比让人对着奇怪的结果猜要好
         "stale_code": _stale_code(),
     }
+
+
+# ---------------- 模型设置 ----------------
+def _clean_model_id(value: str, field: str) -> str:
+    """模型名来自用户输入，会原样进请求体和 config.local.yaml。"""
+    model = (value or "").strip()
+    if not model:
+        raise HTTPException(400, f"{field}不能为空")
+    if len(model) > 200 or any(ch.isspace() or ord(ch) < 32 for ch in model):
+        raise HTTPException(400, f"{field} 格式不对：不能含空白、换行或超过 200 字")
+    return model
+
+
+def _clean_base_url(value: str) -> str:
+    url = (value or "").strip().rstrip("/")
+    if not url:
+        raise HTTPException(400, "网关地址不能为空")
+    if len(url) > 500 or any(ch.isspace() or ord(ch) < 32 for ch in url):
+        raise HTTPException(400, "网关地址格式不对：不能含空白或换行")
+    if not url.startswith(("http://", "https://")):
+        raise HTTPException(400, "网关地址要以 http:// 或 https:// 开头")
+    return url
+
+
+def _clean_token(value: str) -> str:
+    token = (value or "").strip()
+    if not token:
+        raise HTTPException(400, "API Key 不能为空（留空表示不修改）")
+    if len(token) > 500 or any(ch.isspace() or ord(ch) < 32 for ch in token):
+        raise HTTPException(400, "API Key 格式不对：不能含空白或换行")
+    return token
+
+
+def _any_job_running() -> str | None:
+    with _LOCK:
+        for run_id, job in JOBS.items():
+            if job.get("running"):
+                return run_id
+    return None
+
+
+def _probe_models(base_url: str, token: str) -> dict:
+    """用给定的地址和 key 列一次模型。列不出来不算错误——界面允许手填。"""
+    client = AIClient.from_config(CFG)
+    client.base_url = base_url.rstrip("/")
+    client.token = token
+    # 列模型是交互动作，不能等满 config.ai.timeout（180 秒）；网关没起时
+    # 连接会被立刻拒绝，但网关卡住时这个值决定界面要转多久。
+    client.timeout = 8.0
+    try:
+        return {"models": client.list_models(), "error": None}
+    except AIError as exc:
+        return {"models": [], "error": str(exc)}
+    finally:
+        client.close()
+
+
+@app.get("/api/models")
+def api_models() -> dict:
+    """当前配置下网关有哪些模型。"""
+    return {
+        "current": CFG.ai.model,
+        "vision_model": CFG.ai.vision_model,
+        "base_url": CFG.ai.base_url,
+        "token_set": _token_set(),
+        **_probe_models(str(CFG.ai.base_url), str(CFG.ai.token)),
+    }
+
+
+@app.post("/api/models")
+def api_models_probe(req: ModelProbeReq) -> dict:
+    """按界面里还没保存的地址 / key 试列一次模型，供"重新读取模型列表"用。"""
+    base_url = _clean_base_url(req.base_url) if req.base_url is not None else str(CFG.ai.base_url)
+    token = _clean_token(req.token) if req.token is not None else str(CFG.ai.token)
+    return {
+        "current": CFG.ai.model,
+        "vision_model": CFG.ai.vision_model,
+        "base_url": base_url,
+        "token_set": bool(token.strip()),
+        **_probe_models(base_url, token),
+    }
+
+
+@app.post("/api/model")
+def api_set_model(req: ModelReq) -> dict:
+    """切换模型/网关/Key：立刻对后续阶段生效，并存进 config.local.yaml 供重启后沿用。
+
+    正在跑的阶段不换：一个任务里前半段和后半段用不同模型，出了怪结果
+    没法归因，而且已经发出去的调用也回不来。
+    """
+    running = _any_job_running()
+    if running:
+        raise HTTPException(409, f"任务 {running} 还在跑，等它结束再换模型")
+    model = _clean_model_id(req.model, "文案模型")
+    patch: dict = {"ai": {"model": model}}
+    if req.vision_model is not None:
+        patch["ai"]["vision_model"] = _clean_model_id(req.vision_model, "视觉模型")
+    if req.vision_matcher is not None:
+        patch["ai"]["vision_matcher"] = bool(req.vision_matcher)
+    if req.base_url is not None:
+        patch["ai"]["base_url"] = _clean_base_url(req.base_url)
+    if req.token is not None:
+        patch["ai"]["token"] = _clean_token(req.token)
+    with _WRITE_LOCK:
+        save_local_overrides(CFG, patch)
+        for key, value in patch["ai"].items():
+            CFG.ai[key] = value
+    print(f"模型配置已更新：{CFG.ai.model} @ {CFG.ai.base_url}（已写入 config.local.yaml）")
+    return {"model": CFG.ai.model, "vision_model": CFG.ai.vision_model,
+            "vision_matcher": bool(CFG.ai.vision_matcher),
+            "base_url": CFG.ai.base_url, "token_set": _token_set()}
 
 
 @app.post("/api/disambiguate")
@@ -299,6 +432,9 @@ def api_status(run_id: str) -> dict:
             "pages": report.get("pages"), "slides": report.get("slides"),
             "overflow": report.get("overflow"), "missing": report.get("missing"),
             "text_fit": report.get("text_fit"),
+            # 产品图按槽位比例预裁可能切掉人物；封面代言人可能低清/带字
+            "crop_warnings": report.get("crop_warnings"),
+            "cover_warnings": report.get("cover_warnings"),
         },
     }
 

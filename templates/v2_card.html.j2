@@ -91,12 +91,15 @@
         <div class="page-num" data-emit="meta.page_numbers.1">{{ page_numbers[1] }}</div>
     </div>
     <div class="content">
-        <div class="history-container">
+        <div class="history-container{% if timeline.nodes | length < 3 %} few{% endif %}">
             <div class="history-line-through"></div>
 {%- for node in timeline.nodes %}
             <div class="history-node">
                 <div class="history-dot"></div>
+{# 没有可确证年份的节点不画年份行：宁可少一行，也不要在成品上印一排"—"。 #}
+{%- if node.year %}
                 <div class="h-year" data-emit="timeline.nodes.{{ loop.index0 }}.year">{{ node.year }}</div>
+{%- endif %}
                 <div class="h-title" data-emit="timeline.nodes.{{ loop.index0 }}.title">{{ node.title }}</div>
                 <p class="h-desc" data-emit="timeline.nodes.{{ loop.index0 }}.desc">{{ node.desc }}</p>
 {%- if node.image and images.get(node.image) %}
@@ -108,9 +111,12 @@
     </div>
 </div>
 
-{# 产品页：1-3 页，每页 4 格。页码与标题都由生成器给，不写死"明星产品展示 (N)" #}
+{# 产品/特色页：每页 4 格。页码与标题都由生成器给，不写死"明星产品展示 (N)"。
+   品牌方没给单品名时 items[].name 为空：不渲染标签，图片在格子里垂直居中；
+   有名字时保持原版式不变。 #}
 {%- for p in products.pages %}
 {%- set pidx = loop.index0 %}
+{%- set has_names = p["items"] | selectattr("name") | list | length > 0 %}
 <!-- P{{ 4 + pidx }} 产品展示：{{ p.heading }} -->
 <div class="slide">
     <div class="header">
@@ -118,11 +124,13 @@
         <div class="page-num" data-emit="meta.page_numbers.{{ 2 + pidx }}">{{ page_numbers[2 + pidx] }}</div>
     </div>
     <div class="content">
-        <div class="grid-2x2">
+        <div class="grid-2x2{% if not has_names %} no-labels{% endif %}">
 {%- for item in p["items"] %}
             <div class="product-card">
-                <div class="box-4-3">{{ slot_media(item.slot, " " ~ item.name) }}</div>
+                <div class="box-4-3">{{ slot_media(item.slot, (" " ~ item.name) if item.name else "") }}</div>
+{%- if item.name %}
                 <div class="item-label" data-emit="products.pages.{{ pidx }}.items.{{ loop.index0 }}.name">{{ item.name }}</div>
+{%- endif %}
             </div>
 {%- endfor %}
         </div>

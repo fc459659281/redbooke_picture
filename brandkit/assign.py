@@ -17,6 +17,7 @@ from pathlib import Path
 from .config import Config
 from .layout import MAX_PAGES, distribute
 from .slots import Slot, build_slots
+from .text import strip_corner_brackets
 
 # 这些不是可用的品牌素材（二维码、社交入口、招聘、图标）
 #
@@ -49,6 +50,62 @@ BANNER_RATIO = 2.0
 # 取 16 是让干净人像和"只有一点点水印"的都能留下，把真正的营销海报压下去。
 TEXT_BAND_EDGE = 16.0
 
+# 代言人槽要"高清、无字"：标题里的这些词能区分写真/壁纸和官宣海报。
+# 只看边缘密度不够——紧凑人像的头发也会把 top_edge 顶到 17+。
+CLEAN_WORDS = ("写真", "壁纸", "美图", "神图", "生图", "高清", "原图")
+POSTER_WORDS = (
+    "海报", "广告", "KV", "直播", "官宣", "宣传", "发布会", "品牌活动",
+    "同款", "购买", "旗舰店", "二维码", "水印",
+)
+
+
+def _entry_text(entry: dict) -> str:
+    """参与 want 命中的所有字段；搜索结果的来源标题在 from_site 里。"""
+    return " ".join(
+        str(entry.get(k) or "") for k in ("name", "alt", "text", "from_site", "page_title")
+    ).lower()
+
+
+def _source_text(entry: dict) -> str:
+    """判断"官宣海报 vs 写真"只用来源标题/描述，不用搜索词 alt。
+
+    搜索结果的 alt 是所有候选共用的查询词（例如“…写真…”），拿它判断
+    "这张图像写真"会让每一张都拿到加分——这个坑在韩束封面候选上实际出现过。
+    """
+    return " ".join(
+        str(entry.get(k) or "") for k in ("from_site", "page_title", "name", "text")
+    ).lower()
+
+
+def _prefer_clean_ok(entry: dict, slot: Slot, hints: dict) -> bool:
+    """代言人槽的硬门槛：高清 + 无字 + 不要把人物裁掉太多。
+
+    不满足就**不自动采纳**，宁可留空让人在候选里挑——用户明确说过不要
+    "低清、带大字"的官宣海报。紧凑人像的 top_edge 可能偏高，所以标题里
+    带写真/壁纸/高清等词时放宽边缘密度这一条。
+    """
+    w, h = entry.get("w") or 0, entry.get("h") or 0
+    short_min = hints.get("min_short") or 0
+    long_min = hints.get("min_long") or 0
+    if w and h:
+        if short_min and min(w, h) < short_min:
+            return False
+        if long_min and max(w, h) < long_min:
+            return False
+        if slot.ratio:
+            img_ratio = w / h
+            loss = 1 - min(img_ratio, slot.ratio) / max(img_ratio, slot.ratio)
+            if loss > hints.get("max_crop_loss", 1.0):
+                return False
+    blob = _source_text(entry)
+    if any(word in blob for word in POSTER_WORDS):
+        return False
+    edge = entry.get("top_edge")
+    if edge is not None and edge > TEXT_BAND_EDGE:
+        if not any(word in blob for word in CLEAN_WORDS):
+            return False
+    return True
+
 # 产品图的最小边长。真实产品照至少这个尺寸——这条比关键词可靠，
 # 页脚的社交图标往往连 naturalWidth 都是 0。
 MIN_PRODUCT_PX = 200
@@ -74,12 +131,20 @@ SLOT_HINTS: dict[str, dict] = {
         "pages": ("品牌故事", "首页"),
         "strict": True,
         "prefer_clean": True,     # 用户要"干净人像"：顶部压着标题/角标的海报降权
+        # 封面人像在 2x 出图里约 532x918；短边 <900 / 长边 <1400 的图会发虚。
+        "min_short": 900,
+        "min_long": 1400,
+        # 比例差太多会把人物裁掉一大块（正方形 -> 0.58 会裁掉 42% 的宽度）
+        "max_crop_loss": 0.30,
     },
     "cover_hero_2": {
         "want": ("代言", "大使", "艺人", "形象", "合作"),
         "pages": ("品牌故事", "首页"),
         "strict": True,
         "prefer_clean": True,
+        "min_short": 900,
+        "min_long": 1400,
+        "max_crop_loss": 0.30,
     },
     "story_hero": {
         "want": ("品牌", "形象", "故事", "科研", "研发", "实验室", "中国科技"),
@@ -145,6 +210,59 @@ def is_junk_name(name: str) -> bool:
     return n.isdigit() or not any(ch.isalnum() or "一" <= ch <= "鿿" for ch in n)
 
 
+# 营销/状态词。官网的单品名常常把它们顶在最前面，产品位上只有两行，
+# 该突出产品名而不是"新"字。
+PROMO_WORDS = (
+    "全新上市", "新品上市", "即将上市", "现已上市", "隆重上市", "重磅上市", "首发上市",
+    "全新升级", "焕新升级", "新升级", "全新", "新品", "新款", "上新", "上市", "首发",
+    "预售", "限量发售", "限量", "爆款", "热卖", "明星同款", "口碑推荐", "断货王",
+)
+_TAG_RE = re.compile(r"[【\[]\s*([^】\]]*?)\s*[】\]]")
+_LEAD_SEP = " \t·•:：-—–|｜,，、。"
+
+
+def display_name(name: str) -> str:
+    """去掉单品名里的营销标签，只留产品名。
+
+        【全新上市】「油皮双萃」娇韵诗双萃焕活修护精华-轻盈版
+            → 油皮双萃娇韵诗双萃焕活修护精华-轻盈版
+        全新第九代「黄金双萃」双萃焕活修护精华 → 第九代黄金双萃双萃焕活修护精华
+
+    只删**状态词**：括号里要是产品昵称（【白月光精华】）就原样保留。
+    "全新"出现在名字中间也删掉——它永远是个状态词，不是产品名的一部分。
+    角括号「」本身也去掉（成品不用角括号，见 brandkit/text.py）。
+    清完为空（整条都是营销词）就退回原名，不交出空标签。
+    幂等：对已经干净的名字再跑一遍不会有变化。
+    """
+    raw = re.sub(r"\s+", " ", (name or "")).strip()
+    if not raw:
+        return raw
+
+    def _tag(match: re.Match) -> str:
+        inner = match.group(1).strip()
+        return "" if any(w in inner for w in PROMO_WORDS) else match.group(0)
+
+    text = _TAG_RE.sub(_tag, raw)
+    # 删掉标签后留下的分隔符和空白（"】「" 之间不会留东西，但 "【x】 " 会留空格）
+    text = re.sub(r"\s+", " ", text).strip(_LEAD_SEP)
+
+    # 开头的状态词可能叠着来（"全新上市新品…"），反复剥到不是为止。
+    # 长的先匹配，否则 "全新" 会先把 "全新上市" 切掉一半。
+    changed = True
+    while changed:
+        changed = False
+        for word in sorted(PROMO_WORDS, key=len, reverse=True):
+            if text.startswith(word):
+                text = text[len(word):].lstrip(_LEAD_SEP)
+                changed = True
+                break
+
+    # 中间的状态词："…精华全新双萃…" 里的"全新"同样没有信息量
+    text = text.replace("全新", "").strip(_LEAD_SEP)
+    # 成品不用角括号（见 brandkit/text.py）：括号去掉、里面的字保留
+    return strip_corner_brackets(text).strip(_LEAD_SEP) or strip_corner_brackets(raw)
+
+
 def ratio_score(img_ratio: float, target: float) -> float:
     """比例越接近越高。用对数差，避免"太宽"和"太高"被不对称对待。"""
     if img_ratio <= 0 or target <= 0:
@@ -196,8 +314,10 @@ def want_hit(slot: Slot, entry: dict) -> str | None:
     打分和采纳两边共用这一个判据——两处各写一遍就会打架。
     """
     hints = SLOT_HINTS.get(slot.id, PRODUCT_HINTS)
-    blob = " ".join(str(entry.get(k) or "") for k in ("name", "alt", "text")).lower()
-    hit = next((k for k in hints.get("want", ()) if k in blob), None)
+    # 搜索结果的 alt 是查询词（可能本身就含"代言/写真"），拿它判命中等于没判。
+    # 搜索侧只看真实来源标题；人名写真查询由调用方用 person_query 另行放行。
+    text = _source_text(entry) if entry.get("search") else _entry_text(entry)
+    hit = next((k for k in hints.get("want", ()) if k in text), None)
     if hit:
         return hit
     # 有些槽靠"容器标记"比靠文字可靠：韩束官网的真 logo 在一个 <div class="logo">
@@ -221,7 +341,8 @@ def score_for_slot(slot: Slot, entry: dict, crawl: dict) -> tuple[float, list[st
     hints = SLOT_HINTS.get(slot.id, PRODUCT_HINTS)
     reasons: list[str] = []
     score = 0.0
-    blob = " ".join(str(entry.get(k) or "") for k in ("name", "alt", "text")).lower()
+    blob = _entry_text(entry)
+    source = _source_text(entry)
     src = (entry.get("src") or "").lower()
     w, h = entry.get("w") or 0, entry.get("h") or 0
     r = w / h if h else 0.0
@@ -274,13 +395,36 @@ def score_for_slot(slot: Slot, entry: dict, crawl: dict) -> tuple[float, list[st
         score += 1.5
         reasons.append(f"文字含「{hit}」")
 
-    # 用户要"纯净整洁"的代言人图：顶部压着大标题/平台角标的海报降权。
-    # 这里只降权、不淘汰——候选里要是全带字，总得留一张能用的。
+    # 用户要"高清、无字"的代言人图：官宣海报降权，写真/壁纸标题加分。
+    # 这里只影响排序；真正"不达标就不自动采纳"的硬门槛在 _prefer_clean_ok。
     if hints.get("prefer_clean"):
         edge = entry.get("top_edge")
+        clean_title = any(word in source for word in CLEAN_WORDS)
         if edge is not None and edge > TEXT_BAND_EDGE:
+            score -= 1.0 if clean_title else 2.5
+            reasons.append(
+                f"顶部边缘偏高（{edge:.0f}）" + ("，但标题像写真" if clean_title else "，像压字海报")
+            )
+        if clean_title:
+            score += 0.8
+            reasons.append("标题像写真/壁纸")
+        if any(word in source for word in POSTER_WORDS):
             score -= 2.5
-            reasons.append(f"顶部文字/logo 多（边缘 {edge:.0f}）")
+            reasons.append("标题像营销海报")
+        short_min = hints.get("min_short")
+        long_min = hints.get("min_long")
+        if w and h:
+            if short_min and min(w, h) < short_min:
+                score -= 3.0
+                reasons.append(f"短边 {min(w, h)}px 不够高清（<{short_min}）")
+            if long_min and max(w, h) < long_min:
+                score -= 3.0
+                reasons.append(f"长边 {max(w, h)}px 不够高清（<{long_min}）")
+        if _prefer_clean_ok(entry, slot, hints):
+            # 干净人像的比例往往不如官宣海报贴槽位；给一个明确的"质量合格"加分，
+            # 否则 5.0 的比例权重会让"比例刚好但全是字"的海报一直赢。
+            score += 2.0
+            reasons.append("满足高清/无字人像门槛")
 
     role = _page_role(entry, crawl)
     if role and role in hints.get("pages", ()):
@@ -384,6 +528,8 @@ def products_from_series(crawl: dict, max_pages: int = MAX_PAGES) -> list[dict]:
             if is_junk_name(name):
                 alt = (card.get("alt") or "").strip()
                 name = "" if is_junk_name(alt) else alt
+            # 落到成品标签上的名字去掉营销词：【全新上市】「油皮双萃」… → 「油皮双萃」…
+            name = display_name(name)
             items.append({"name": name, "src": src})
         if items:
             pages.append({"heading": series_name or "明星产品", "items": items})
@@ -469,6 +615,19 @@ def auto_assign(
         if hints.get("strict"):
             ranked = [r for r in ranked if want_hit(slot, r)]
         candidates[slot.id] = ranked
+        # 代言人槽：官网给的人像如果全是低清/带字海报，宁可留空走图片搜索，
+        # 也不要自动塞一张"明显不高清、还有很多字"的官宣 KV。
+        if hints.get("prefer_clean") and ranked:
+            clean = [r for r in ranked if _prefer_clean_ok(r, slot, hints)]
+            if not clean:
+                unfilled.append(slot.id)
+                review.append({
+                    "slot": slot.id, "kind": "文字/清晰度", "severity": 80,
+                    "detail": "候选里没有同时满足高清、无字的人像（带标题/角标或分辨率不够）",
+                    "hint": "在候选里手动挑一张，或换「人名 + 写真 高清」重新搜。",
+                })
+                continue
+            ranked = clean
         # 分数太低不如不填——宁可留占位让人工补，也不塞一张无关的图
         if not ranked or ranked[0]["score"] < 1.5:
             unfilled.append(slot.id)

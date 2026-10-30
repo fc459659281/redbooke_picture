@@ -28,6 +28,9 @@ UA = (
 # 搜索到的图不适合当"品牌官方素材"，只做人工挑选的候选
 MURL_RE = re.compile(r'murl&quot;:&quot;(.*?)&quot;', re.S)
 THUMB_RE = re.compile(r'"thumbURL":"(.*?)"')
+# Bing 每个结果在 <a ... m="{...}"> 里带标题/描述，别只取 murl：
+# 标题是判断"官宣海报 vs 写真"和提取代言人名字的关键信号。
+M_ATTR_RE = re.compile(r'm="([^"]*)"', re.S)
 
 
 def bing_images(query: str, limit: int = 20, timeout: float = 20.0) -> list[dict]:
@@ -38,14 +41,36 @@ def bing_images(query: str, limit: int = 20, timeout: float = 20.0) -> list[dict
     except Exception as exc:
         return [{"error": f"Bing 图片搜索失败：{type(exc).__name__} {str(exc)[:80]}"}]
     seen, out = set(), []
-    for raw in MURL_RE.findall(r.text):
-        src = html.unescape(raw).replace("\\/", "/")
+    for raw in M_ATTR_RE.findall(r.text):
+        try:
+            meta = json.loads(html.unescape(raw))
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if not isinstance(meta, dict):
+            continue
+        src = (meta.get("murl") or "").replace("\\/", "/")
         if not src.startswith("http") or src in seen:
             continue
         seen.add(src)
-        out.append({"src": src, "alt": query, "w": 0, "h": 0, "engine": "bing"})
+        title = (meta.get("t") or "").strip()
+        out.append({
+            "src": src, "alt": title or query,
+            "from_site": title, "text": meta.get("desc") or "",
+            "page_url": meta.get("purl") or "",
+            "w": 0, "h": 0, "engine": "bing", "search": True,
+        })
         if len(out) >= limit:
             break
+    # 兼容旧页面形状：拿不到 m 属性时至少还能收 murl
+    if not out:
+        for raw in MURL_RE.findall(r.text):
+            src = html.unescape(raw).replace("\\/", "/")
+            if not src.startswith("http") or src in seen:
+                continue
+            seen.add(src)
+            out.append({"src": src, "alt": query, "w": 0, "h": 0, "engine": "bing"})
+            if len(out) >= limit:
+                break
     return out
 
 
@@ -67,7 +92,15 @@ def baidu_images(query: str, limit: int = 20, timeout: float = 20.0) -> list[dic
     for item in data.get("data") or []:
         if not isinstance(item, dict):
             continue
-        src = item.get("middleURL") or item.get("thumbURL")
+        # 百度返回的 middleURL/thumbURL 是 ~500px 的缩略图；原图在 replaceUrl.ObjURL。
+        # 从前只取 middleURL，封面人像永远是"不高清"的——这不是素材问题，是取错了地址。
+        original = None
+        for ru in item.get("replaceUrl") or []:
+            if isinstance(ru, dict):
+                original = ru.get("ObjURL") or ru.get("ObjUrl")
+                if original:
+                    break
+        src = original or item.get("middleURL") or item.get("thumbURL")
         if not src or src in seen:
             continue
         seen.add(src)
@@ -75,6 +108,7 @@ def baidu_images(query: str, limit: int = 20, timeout: float = 20.0) -> list[dic
             "src": src, "alt": query,
             "w": int(item.get("width") or 0), "h": int(item.get("height") or 0),
             "engine": "baidu", "from_site": item.get("fromPageTitleEnc") or "",
+            "search": True,
         })
         if len(out) >= limit:
             break
@@ -111,8 +145,10 @@ def search_images(query: str, limit: int = 20, engines: tuple[str, ...] = ("baid
 # 改成"写真 / 高清"这类偏向人像本身的词。真正的兜底是打分里的
 # prefer_clean（见 assign.SLOT_HINTS），因为搜索总会混进海报。
 SLOT_QUERIES: dict[str, list[str]] = {
-    "cover_hero_1": ["{brand} 品牌代言人 写真", "{brand} 代言人 高清"],
-    "cover_hero_2": ["{brand} 全球代言人 写真", "{brand} 品牌大使 高清"],
+    # 品牌名 + "代言人" 很容易把官方官宣 KV 搜出来；prepare 还会从结果标题里
+    # 提取人名，再补一轮「人名 + 写真 高清」——干净人像通常在那轮里。
+    "cover_hero_1": ["{brand} 品牌代言人 写真", "{brand} 代言人 写真 壁纸"],
+    "cover_hero_2": ["{brand} 全球代言人 写真", "{brand} 代言人 生图 高清"],
     "story_hero": ["{brand} 品牌形象", "{brand} 品牌大片"],
     "timeline_1": ["{brand} 品牌活动 现场", "{brand} 发布会"],
 }

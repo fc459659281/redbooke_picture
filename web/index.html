@@ -78,6 +78,22 @@ iframe.busy{pointer-events:none;opacity:.6}
 #toast.on{opacity:1}
 .list{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:8px}
 .grow{flex:1}
+/* 页头的模型入口：看起来像一行状态，点开是设置 */
+.modelbtn{background:none;border:1px solid transparent;padding:4px 7px;border-radius:7px;
+  font:12px var(--mono);color:var(--dim);cursor:pointer;max-width:430px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.modelbtn:hover{background:#f1f3f5;border-color:var(--line);color:var(--ink)}
+dialog{border:1px solid var(--line);border-radius:12px;padding:20px;
+  width:min(560px,calc(100vw - 32px));box-shadow:0 20px 60px rgba(15,23,42,.22);color:var(--ink)}
+dialog::backdrop{background:rgba(15,23,42,.35)}
+dialog h2{font-size:15px;margin:0 0 6px}
+dialog label{display:block;font-size:12px;color:var(--dim);margin:14px 0 5px}
+dialog label.check{display:flex;align-items:center;gap:8px;color:var(--ink);
+  font-size:13px;margin:18px 0 0}
+dialog label.check input{width:auto;margin:0}
+dialog .bar{margin-top:20px}
+dialog input[list]{font-family:var(--mono);font-size:13px}
+
 </style>
 </head>
 <body>
@@ -86,7 +102,7 @@ iframe.busy{pointer-events:none;opacity:.6}
   <select id="taskList" title="打开一个已有任务"><option value="">（还没有任务）</option></select>
   <span class="grow"></span>
   <span class="meta" id="staleWarn" style="color:var(--bad)"></span>
-  <span class="meta" id="metaModel"></span>
+  <button id="btnModel" class="meta modelbtn" title="配置模型"></button>
   <span class="meta" id="metaRun"></span>
 </header>
 
@@ -167,6 +183,34 @@ iframe.busy{pointer-events:none;opacity:.6}
 
 <div id="toast"></div>
 
+<dialog id="modelDlg">
+  <h2>模型设置</h2>
+  <p class="hint">保存后立即对后续阶段生效，并写入 config.local.yaml（重启后沿用；config.yaml 保持原样）。</p>
+  <label for="baseUrlInput">网关地址</label>
+  <input id="baseUrlInput" spellcheck="false" autocomplete="off"
+         placeholder="http://localhost:3123/v1">
+  <div class="hint">本机网关用 localhost（和现有配置一致）；远程 provider 填完整地址，例如 https://api.example.com/v1。</div>
+  <label for="tokenInput">API Key</label>
+  <input id="tokenInput" type="password" spellcheck="false" autocomplete="new-password"
+         placeholder="留空表示不修改">
+  <div class="hint" id="tokenNote"></div>
+  <label for="modelInput">文案模型</label>
+  <input id="modelInput" list="modelOptions" spellcheck="false" autocomplete="off"
+         placeholder="例如 cline-pass/deepseek-v4.1-flash">
+  <label class="check"><input type="checkbox" id="visionOn"> 视觉配对（产品图 ↔ 产品名）</label>
+  <label for="visionInput">视觉模型</label>
+  <input id="visionInput" list="modelOptions" spellcheck="false" autocomplete="off"
+         placeholder="例如 qwen/qwen3-vl-235b-a22b-instruct">
+  <div class="hint" id="modelNote" style="margin-top:8px"></div>
+  <div class="bar">
+    <button id="btnModelReload">按上面的地址和 Key 读取模型列表</button>
+    <span class="grow"></span>
+    <button id="btnModelCancel">取消</button>
+    <button id="btnModelSave" class="primary">保存</button>
+  </div>
+</dialog>
+<datalist id="modelOptions"></datalist>
+
 <script>
 let RUN_ID = null, SLOTS = [], PICK_SLOT = null;
 let CARD_AT = null;      // 当前预览对应的 card.html mtime
@@ -231,8 +275,7 @@ function rememberedRun() {
 (async function init(){
   const cfg = await api('/api/config');
   SLOTS = cfg.slots;
-  $('metaModel').textContent = `model=${cfg.model}  vision=${cfg.vision_matcher ? 'on' : 'off'}`;
-  $('metaModel').title = JSON.stringify(cfg.budgets, null, 1);
+  paintModelMeta(cfg);
   // 服务进程用的是改代码之前的模块 —— 点任何阶段都会被后端挡住，先说清楚为什么
   if (cfg.stale_code) {
     $('staleWarn').textContent = `旧代码（${cfg.stale_code} 后改过 .py）· 重启 python app.py`;
@@ -242,6 +285,95 @@ function rememberedRun() {
   const r = rememberedRun();
   if (r) await openRun(r);   // 刷新或重开页面，自动回到上次的任务
 })();
+
+// ---------- 模型设置 ----------
+// 换模型是运行时动作：后端立刻改内存里的 CFG，同时写 config.local.yaml，
+// 重启后 load_config 会把它叠回 config.yaml 上（config.yaml 的注释不动）。
+let MODELS_LOADED = false;
+
+function paintModelMeta(m) {
+  $('btnModel').textContent =
+    `⚙ model=${m.model || '—'}  vision=${m.vision_matcher ? 'on' : 'off'}`;
+  $('btnModel').title =
+    `网关：${m.base_url || '—'}\n文案模型：${m.model || '—'}`
+    + `\n视觉模型：${m.vision_matcher ? (m.vision_model || '—') : '（已关闭）'}\n点击修改`;
+}
+
+function paintTokenNote(hasToken) {
+  $('tokenNote').textContent = hasToken
+    ? '已设置。留空表示不修改；输入新值会覆盖。Key 明文存在 config.local.yaml（和 config.yaml 一样，仅本机）。'
+    : '尚未设置。Key 明文存在 config.local.yaml（仅本机）。';
+}
+
+async function loadModelList(force) {
+  if (MODELS_LOADED && !force) return;
+  const base_url = $('baseUrlInput').value.trim();
+  if (!base_url) { $('modelNote').textContent = '先填网关地址。'; return; }
+  $('modelNote').textContent = '正在从网关读取模型列表…';
+  try {
+    // 用输入框里还没保存的地址 / Key 去试：改完就能验证，不必先保存再试错
+    const token = $('tokenInput').value.trim();
+    const d = await api('/api/models', {method:'POST', body: JSON.stringify({
+      base_url, token: token || undefined,
+    })});
+    const ids = [...new Set([d.current, d.vision_model, ...(d.models || [])].filter(Boolean))];
+    $('modelOptions').innerHTML = ids
+      .map(id => `<option value="${esc(id)}"></option>`).join('');
+    $('modelNote').textContent = d.error
+      ? `读不到模型列表：${d.error}（可以直接手填模型名）`
+      : `网关上有 ${d.models.length} 个模型；输入框里可搜索，也可手填。`;
+    MODELS_LOADED = !d.error;
+  } catch (e) {
+    $('modelNote').textContent = `读不到模型列表：${e.message}（可以直接手填模型名）`;
+  }
+}
+
+$('btnModel').onclick = async () => {
+  try {
+    const cfg = await api('/api/config');
+    paintModelMeta(cfg);
+    $('baseUrlInput').value = cfg.base_url || '';
+    $('tokenInput').value = '';
+    paintTokenNote(cfg.token_set);
+    $('modelInput').value = cfg.model || '';
+    $('visionInput').value = cfg.vision_model || '';
+    $('visionOn').checked = !!cfg.vision_matcher;
+    $('modelNote').textContent = '';
+    $('modelDlg').showModal();
+    loadModelList(false);
+  } catch (e) { toast('读配置失败：' + e.message, 5000); }
+};
+
+$('btnModelReload').onclick = () => { MODELS_LOADED = false; loadModelList(true); };
+$('btnModelCancel').onclick = () => $('modelDlg').close();
+
+$('btnModelSave').onclick = async () => {
+  const base_url = $('baseUrlInput').value.trim();
+  const token = $('tokenInput').value.trim();
+  const model = $('modelInput').value.trim();
+  const vision_model = $('visionInput').value.trim();
+  if (!base_url) return toast('先填网关地址');
+  if (!model) return toast('先填文案模型');
+  if ($('visionOn').checked && !vision_model) return toast('开了视觉配对就要填视觉模型');
+  $('btnModelSave').disabled = true;
+  try {
+    // Key 没填就整个字段不传：后端据此"不修改"，不会被空串覆盖
+    const d = await api('/api/model', {method:'POST', body: JSON.stringify({
+      model,
+      base_url,
+      token: token || undefined,
+      vision_model: vision_model || undefined,
+      vision_matcher: $('visionOn').checked,
+    })});
+    paintModelMeta(d);
+    $('tokenInput').value = '';
+    paintTokenNote(d.token_set);
+    MODELS_LOADED = false;   // 地址/Key 可能变了，下次打开重新列
+    $('modelDlg').close();
+    toast(`模型已切换：${d.model}`);
+  } catch (e) { toast('保存失败：' + e.message, 6000); }
+  finally { $('btnModelSave').disabled = false; }
+};
 
 // ---------- 1 消歧 ----------
 $('btnDis').onclick = async () => {
@@ -673,13 +805,31 @@ $('btnRender').onclick = async () => {
 function renderReport(s) {
   const r = s.report; if (!r) return;
   const fit = r.text_fit || [];
+  const ov = r.overflow || [];
+  // 文字被截断是版式内的预期结果（单品名超过两行才会发生），必须和"真的越界"分开报：
+  // 混在一起的话，长名字的成品每次都是一片红，真出问题时反而没人看。
+  const softKinds = ['文字被截成省略号', '文字超过两行被截'];
+  const hard = ov.filter(o => !softKinds.includes(o.kind));
+  const soft = ov.filter(o => softKinds.includes(o.kind));
   $('report').innerHTML = `
     <table>
       <tr><th>页数</th><td>${r.slides}</td></tr>
+      <tr><th>品牌配色</th><td>${(() => {
+        const p = r.palette || {}; const c = p.colors || {};
+        if (!c.theme) return '<span class="tag ok">config 兜底</span>';
+        const how = p.source === 'logo' ? `logo 取色 ${esc(p.brand_color || '')}` : 'content 指定';
+        const sw = ['theme','accent','bg'].filter(k => c[k]).map(k =>
+          `<span style="display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid var(--line);background:${esc(c[k])};vertical-align:-2px" title="${k} ${esc(c[k])}"></span>`
+        ).join(' ');
+        return `<span class="tag ok">${how}</span> ${sw}`;
+      })()}</td></tr>
       <tr><th>缺图</th><td>${(r.missing||[]).length ? `<span class="tag warn">${(r.missing||[]).join(', ')}</span>` : '<span class="tag ok">无</span>'}</td></tr>
-      <tr><th>文字裁切</th><td>${(r.overflow||[]).length ? `<span class="tag bad">${(r.overflow||[]).map(o=>o.where+' +'+o.over+'px').join('; ')}</span>` : '<span class="tag ok">无</span>'}</td></tr>
+      <tr><th>排版越界</th><td>${hard.length ? `<span class="tag bad">${hard.map(o=>`第${o.slide}页 ${o.where} +${o.over}px ${o.kind}`).join('; ')}</span>` : '<span class="tag ok">无</span>'}</td></tr>
+      <tr><th>文字截断</th><td>${soft.length ? `<span class="tag warn">${soft.length} 处（名字太长，版式内截断）</span>` : '<span class="tag ok">无</span>'}</td></tr>
       <tr><th>文字余量</th><td>${fit.map(f=>`<span class="tag ${f.headroom_px<20?'warn':'ok'}">第${f.slide}页 ${f.headroom_px}px</span>`).join('')}</td></tr>
     </table>
+    ${(r.crop_warnings||[]).length ? `<div class="hint" style="margin-top:8px;color:var(--warn)">裁切提醒：${r.crop_warnings.map(w=>`<br>${esc(w.message||w)}`).join('')}</div>` : ''}
+    ${(r.cover_warnings||[]).length ? `<div class="hint" style="margin-top:8px;color:var(--warn)">封面提醒：${r.cover_warnings.map(w=>`<br>${esc(w.message||w)}`).join('')}</div>` : ''}
     ${r.pages ? `<div class="hint" style="margin-top:6px">${r.pages.map(p=>`<a href="/runs/${encodeURIComponent(s.run_id)}/output/${esc(p)}" target="_blank">${esc(p)}</a>`).join(' · ')}</div>` : ''}`;
 }
 
@@ -688,7 +838,7 @@ $('btnFit').onclick = async () => {
   try {
     const d = await api(`/api/runs/${encodeURIComponent(RUN_ID)}/textfit`);
     $('fit').innerHTML = '<div class="hint">' + d.text_fit.map(f =>
-      `第${f.slide}页余 ${f.headroom_px}px${f.clipped.length ? ' ⚠ 有元素超出页底' : ''}${f.truncated.length ? ' ⚠ 有文字被截' : ''}`
+      `第${f.slide}页余 ${f.headroom_px}px${f.clipped.length ? ' ⚠ 有元素超出页底' : ''}${f.truncated.length ? ' ⚠ 有文字被截' : ''}${(f.clamped||[]).length ? ' ⚠ 有名字超过两行' : ''}${(f.offpage||[]).length ? ' ⚠ 有元素越出左右边缘' : ''}`
     ).join('　|　') + '</div>';
   } catch (e) { toast(e.message); }
 };

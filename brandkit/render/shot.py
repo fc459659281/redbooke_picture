@@ -142,7 +142,7 @@ def measure_text_fit(page: Page, slides: int = 0) -> list[dict]:
             const out = [];
             Array.from(document.querySelectorAll('.slide')).forEach((slide, i) => {
                 const sb = slide.getBoundingClientRect();
-                const clipped = [], truncated = [];
+                const clipped = [], truncated = [], offpage = [], clamped = [];
                 // 余量 = 页底 到 **最低**那个文字元素底边 的距离。
                 // 取最低（max bottom），不是最高——取最高得到的是标题到页底的距离，没有意义。
                 let lowest = -Infinity;
@@ -158,17 +158,39 @@ def measure_text_fit(page: Page, slides: int = 0) -> list[dict]:
                     } else {
                         lowest = Math.max(lowest, r.bottom);
                     }
+                    // 横向越界：元素被推出页面的左右边缘，导出时整块内容直接消失。
+                    // 光看"文字超出自己的盒子"（下面的 ellipsis 检测）抓不到这种情况：
+                    // 盒子跟着文字一起被撑宽了，scrollWidth === clientWidth。
+                    const ox = Math.max(sb.left - r.left, r.right - sb.right);
+                    if (ox > 1) {
+                        offpage.push({ where: name, over_px: Math.round(ox) });
+                    }
                     // 横向：nowrap + ellipsis 的元素被截成省略号
-                    const ox = el.scrollWidth - el.clientWidth;
-                    if (ox > 1 && getComputedStyle(el).whiteSpace === 'nowrap') {
-                        truncated.push({ where: name, over_px: ox, text: (el.innerText || '').trim() });
+                    const sx = el.scrollWidth - el.clientWidth;
+                    if (sx > 1 && getComputedStyle(el).whiteSpace === 'nowrap') {
+                        truncated.push({ where: name, over_px: sx, text: (el.innerText || '').trim() });
+                    }
+                    // 纵向：-webkit-line-clamp 的元素行数超出后被截（产品名超过两行）。
+                    // 不能直接比 scrollHeight 和 clientHeight——行高压得紧时字形本身就会
+                    // 溢出内容盒，两行的名字也会被判成"被截"（实测 lh 1.15 时 12 个全中）。
+                    // 临时摘掉 clamp 量自然高度，才分得清"真的多了几行"和"行高紧"。
+                    const clamp = getComputedStyle(el).webkitLineClamp;
+                    if (clamp && clamp !== 'none') {
+                        const prev = el.style.webkitLineClamp;
+                        el.style.webkitLineClamp = 'none';
+                        const natural = el.scrollHeight;
+                        el.style.webkitLineClamp = prev;
+                        const sy = natural - el.clientHeight;
+                        if (sy > 1) {
+                            clamped.push({ where: name, over_px: sy, text: (el.innerText || '').trim() });
+                        }
                     }
                 });
                 out.push({
                     slide: i + 1,
                     headroom_px: lowest === -Infinity ? Math.round(sb.height)
                                                       : Math.round(sb.bottom - lowest),
-                    clipped, truncated,
+                    clipped, truncated, offpage, clamped,
                     phantom_px: Math.max(0, slide.scrollHeight - slide.clientHeight),
                 });
             });
@@ -193,6 +215,12 @@ def measure_overflow(page: Page) -> list[dict]:
         for t in page_fit["truncated"]:
             out.append({"slide": page_fit["slide"], "where": t["where"],
                         "axis": "x", "over": t["over_px"], "kind": "文字被截成省略号"})
+        for c in page_fit["clamped"]:
+            out.append({"slide": page_fit["slide"], "where": c["where"],
+                        "axis": "y", "over": c["over_px"], "kind": "文字超过两行被截"})
+        for o in page_fit["offpage"]:
+            out.append({"slide": page_fit["slide"], "where": o["where"],
+                        "axis": "x", "over": o["over_px"], "kind": "元素越出页面左右缘"})
     return out
 
 

@@ -30,6 +30,27 @@ def _relpath_from(target_dir: Path, dest: Path) -> str:
         return dest.as_uri()
 
 
+def _versioned_src(src: str, card_dir: Path) -> str:
+    """给本地图片 URL 加 ?v=mtime，避免浏览器缓存住上一次的裁切图。
+
+    换图后 card.html 会带新的 ?t 重载，但 <img> 的路径一直是
+    `images/cropped/slot_cover_hero_1.jpg`。浏览器按旧缓存显示旧图，
+    预览里就会"明明换了图、页面还是旧图"；导出的 Playwright 是新进程，
+    所以成品 PNG 又是对的。加版本号让预览和成品一致。
+    """
+    if not src or src.startswith(("http://", "https://", "data:", "//")):
+        return src
+    p = Path(src)
+    if not p.is_absolute():
+        p = card_dir / src
+    try:
+        version = int(p.stat().st_mtime)
+    except OSError:
+        return src
+    sep = "&" if "?" in src else "?"
+    return f"{src}{sep}v={version}"
+
+
 def build_environment(cfg: Config) -> Environment:
     env = Environment(
         loader=FileSystemLoader(str(cfg.templates_dir)),
@@ -89,13 +110,17 @@ def render_card(
         for s in slots.values()
     ]
 
-    # content 里给的图片路径直接可用；补上槽位总数和页面清单
-    img_map = dict(images or {})
+    # content 里给的图片路径直接可用；补上槽位总数和页面清单。
+    # 本地图加 mtime 版本号，防止 iframe 预览缓存住上一次的裁切图。
+    img_map = {
+        sid: _versioned_src(src, out_path.parent)
+        for sid, src in (images or {}).items()
+    }
     for slot_id in slots:
         if slot_id not in img_map:
             src = ((content.get("images") or {}).get(slot_id))
             if src:
-                img_map[slot_id] = src
+                img_map[slot_id] = _versioned_src(src, out_path.parent)
 
     brand = dict(content.get("brand") or {})
     brand.setdefault("name", "未命名品牌")

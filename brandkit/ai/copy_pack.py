@@ -11,6 +11,7 @@ from pathlib import Path
 from .client import AIClient
 from .prompts import copy_pack_prompt
 from .sources import count_chars
+from ..text import sanitize
 
 TITLE_LIMIT = 20
 BODY_RANGE = (300, 600)
@@ -45,14 +46,14 @@ def make_copy_pack(
     if not TAG_RANGE[0] <= len(tags) <= TAG_RANGE[1]:
         problems.append(f"标签 {len(tags)} 个，不在 {TAG_RANGE[0]}-{TAG_RANGE[1]} 之间")
 
-    return {
+    return sanitize({
         "title": title,
         "body": body,
         "tags": tags,
         "closing": (payload.get("closing") or "").strip(),
         "plain": (payload.get("plain") or "").strip(),
         "problems": problems,
-    }
+    })
 
 
 def render_markdown(pack: dict, brand: str) -> str:

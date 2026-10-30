@@ -35,7 +35,7 @@
            ========================================= */
         .slide-cover {
             padding: 0;
-            background: linear-gradient(180deg, var(--tint) 0%, #f5f5f5 100%);
+            background: linear-gradient(180deg, var(--tint) 0%, var(--bg-color) 100%);
             align-items: center;
             text-align: center;
             justify-content: space-between;
@@ -259,14 +259,31 @@
             background: transparent;
             box-shadow: none;
         }
-        .grid-2x2 { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 1fr; gap: 20px; height: 100%; }
-        .product-card { display: flex; flex-direction: column; height: 100%; }
+        /* 两列必须是 minmax(0, 1fr)。`1fr` 的最小值是 min-content，而产品名可能很长；
+           娇韵诗这类官网单品名有二三十字，单列会被撑到 420px，两列加起来比页面还宽 ——
+           网格整体向右溢出（第二列被推出画布），格宽变大又按 --product-ratio 把行高拉高，
+           第二行于是被页底裁掉。谷雨的短名字碰巧没触发，才一直没暴露。
+           列上的 minmax(0,…) 和两项的 min-width: 0 缺一不可：前者给轨道松绑，
+           后者摘掉 grid item / flex item 的自动最小宽度。 */
+        .grid-2x2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-auto-rows: 1fr; gap: 20px; height: 100%; }
+        .product-card { display: flex; flex-direction: column; height: 100%; min-width: 0; }
         /* 产品格的高度必须钉死，不能靠 flex-grow 撑满。
            否则一页只有 2-3 个产品时格子会被撑高（实测 255x635，比例 0.40），
            而预裁是按 0.87 裁的，图会被横向裁掉一半、产品两侧被切。
            比例由 brandkit.slots.PX_PRODUCT 注入，改那里就够。 */
         .product-card .box-4-3 { aspect-ratio: var(--product-ratio, 255 / 293); flex-grow: 0; }
-        .item-label { text-align: center; font-size: 14px; color: var(--theme-color); margin-top: 10px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        /* 品牌方没给单品名：不渲染标签，图片在格子里垂直居中 */
+        .grid-2x2.no-labels .product-card { justify-content: center; }
+        /* 单品名最多两行。一格的宽度只有 255px，官网全称能到 30 个字宽
+           （"第九代「黄金御龄官配」娇韵诗黄金双萃精华全新双萃焕活修护精华"）：
+           单行 + 省略号会把名字截掉一半，比多一行难看得多。
+           13px 是量出来的：一行约 19.6 字，19 字的常见全称刚好放得下（14px 时
+           会剩一个字掉到第二行，很丑），两行约 39 字，行高 1.25、上边距 4px 时
+           两行也只比单行多 ~12px，页底还余 16px。
+           text-wrap: balance 是给第二行用的：默认排法常把最后"版"字单独甩到
+           第二行，balance 会把两行长度拉匀（实测在 -webkit-box 里也生效）。
+           超过两行仍会截断（-webkit-line-clamp），报告里单独报"超过两行被截"。 */
+        .item-label { text-align: center; font-size: 13px; line-height: 1.25; color: var(--theme-color); margin-top: 4px; font-weight: bold; white-space: normal; overflow-wrap: break-word; word-break: break-word; text-wrap: balance; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-width: 0; max-width: 100%; }
 
         /* =========================================
            编辑模式交互样式
@@ -440,6 +457,8 @@
     border-radius: 4px;
 }
 
-/* 弹性时间轴：3-4 个节点都要分布均匀 */
-.history-container { justify-content: flex-start; }
+/* 弹性时间轴：3-4 个节点均匀铺满整页（不然节点短的时候页底会空一大块）。
+   只剩 1-2 个节点时不能拉开——那会变成几个孤零零的条目浮在页面上。 */
+.history-container { justify-content: space-between; }
+.history-container.few { justify-content: flex-start; }
 .history-node:last-child { margin-bottom: 0; }

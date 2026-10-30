@@ -11,10 +11,14 @@ import shutil
 import time
 from pathlib import Path
 
+from PIL import Image
+
 from .config import Config, load_config
 from .imageops import prepare_slot_image
+from .palette import apply as apply_palette
 from .render import render_card, capture
 from .slots import Slot, build_slots, slots_for_content, total_pages
+from .text import sanitize
 
 _UNSAFE = re.compile(r'[\\/:*?"<>|\s]+')
 
@@ -148,7 +152,12 @@ def rel_for_web(run_dir: Path, local: str | None) -> str | None:
             rel = Path(*parts[2:])
         else:
             return None
-    return "/runs/" + run_dir.name + "/" + rel.as_posix()
+    url = "/runs/" + run_dir.name + "/" + rel.as_posix()
+    # 换图后工作台的缩略图也要刷新：同一路径的浏览器缓存会继续显示旧图
+    try:
+        return f"{url}?v={int(p.stat().st_mtime)}"
+    except OSError:
+        return url
 
 
 def apply_patch(content: dict, texts: dict | None = None, images: dict | None = None) -> dict:
@@ -177,17 +186,35 @@ def _rel(target_dir: Path, dest: Path) -> str:
     return os.path.relpath(dest, target_dir).replace("\\", "/")
 
 
+def _crop_loss(src: Path, ratio: float) -> float:
+    """按槽位比例居中裁切会丢掉多少（0..1），给报告里的截断提醒用。"""
+    try:
+        with Image.open(src) as im:
+            w, h = im.size
+    except Exception:  # noqa: BLE001 - 读不出尺寸就不提醒，不阻塞渲染
+        return 0.0
+    current = w / h
+    if current > ratio:
+        return max(0.0, 1 - ratio / current)
+    return max(0.0, 1 - current / ratio)
+
+
 def stage_images(
     cfg: Config,
     run_dir: Path,
     slot_sources: dict[str, str | Path],
     slots: list[Slot],
+    *,
+    contain_slots: set[str] | None = None,
+    matte: str = "#FFFFFF",
 ) -> tuple[dict[str, str], list[dict]]:
     """把每个槽的原图落盘 + 按槽位比例预裁。
 
+    contain_slots 里的槽不裁内容，改用完整图 + matte 底色留白（品牌素材人像）。
     返回 (图片 href 映射, 逐槽处理日志)。原图保留在 images/，裁剪产物在 images/cropped/。
     """
     by_id = {s.id: s for s in slots}
+    contain_slots = set(contain_slots or set())
     hrefs: dict[str, str] = {}
     log: list[dict] = []
 
@@ -210,9 +237,12 @@ def stage_images(
         if src.resolve() != original.resolve():
             shutil.copy2(src, original)
 
+        framing = "contain" if slot_id in contain_slots else "cover"
+        crop_loss = 0.0 if (framing == "contain" or not slot.crop) else _crop_loss(src, slot.ratio)
         try:
             out = prepare_slot_image(
-                original, run_dir / "images" / "cropped", slot, scale=int(cfg.output.scale)
+                original, run_dir / "images" / "cropped", slot,
+                scale=int(cfg.output.scale), framing=framing, matte=matte,
             )
         except Exception as exc:
             log.append({"slot": slot_id, "ok": False, "reason": f"预处理失败: {exc}"})
@@ -227,6 +257,8 @@ def stage_images(
                 "original": original.name,
                 "staged": out.name,
                 "cropped": slot.crop,
+                "framing": framing,
+                "crop_loss": round(crop_loss, 4),
             }
         )
     return hrefs, log
@@ -239,10 +271,33 @@ def run_card(
     *,
     slot_sources: dict[str, str | Path] | None = None,
     export_jpeg: bool | None = None,
+    contain_slots: set[str] | None = None,
+    portrait_slots: set[str] | None = None,
+    matte: str | None = None,
 ) -> dict:
-    """完整跑一遍：预裁 → 渲染 → 截图 → 报告。"""
+    """完整跑一遍：预裁 → 渲染 → 截图 → 报告。
+
+    contain_slots 里的槽用完整图 + matte 底色留白，不按槽位比例裁内容。
+    portrait_slots 里的人像槽如果没设 contain、预裁损失又大，会在报告里提醒。
+    matte 默认取 content.meta.colors.bg，与页面底色一致。
+    """
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
+    contain_slots = set(contain_slots or set())
+    portrait_slots = set(portrait_slots or set())
+
+    # 成品口径：卡片上不出现角括号「」（见 brandkit/text.py）。生成阶段已经清过一次，
+    # 这里再清是为了兜住手写的 content.json——渲染是最后一道，预览和导出必须一致。
+    content = sanitize(content)
+
+    # 品牌配色：content.meta.colors 空着就从封面 logo 取主色（人工/模型给过的配色不覆盖）。
+    # 必须排在 matte 之前——品牌素材图留白用的就是页面底色；也要排在写 content.json 之前，
+    # 色板随文件落盘，重跑渲染时结果一致。
+    palette_info = apply_palette(content, slot_sources or {})
+
+    if matte is None:
+        matte = (((content.get("meta") or {}).get("colors") or {}).get("bg")
+                 or cfg.theme.fallback_bg)
 
     pages = ((content.get("products") or {}).get("pages")) or []
     product_pages = len(pages) or int(cfg.template.product_pages)
@@ -251,7 +306,10 @@ def run_card(
 
     image_log: list[dict] = []
     if slot_sources:
-        hrefs, image_log = stage_images(cfg, run_dir, slot_sources, slots)
+        hrefs, image_log = stage_images(
+            cfg, run_dir, slot_sources, slots,
+            contain_slots=contain_slots, matte=matte,
+        )
     else:
         hrefs = {}
 
@@ -264,6 +322,46 @@ def run_card(
     report = capture(
         cfg, card, run_dir / "output", slots, export_jpeg=export_jpeg
     )
+    # 预裁掉超过 5% 的一条边时提醒：产品图里的人像很可能被截断。
+    # 只提醒产品槽——封面/故事位的大幅人像是刻意裁的，提示会变噪音。
+    crop_warnings = [
+        {
+            "slot": e["slot"],
+            "crop_loss_pct": round((e.get("crop_loss") or 0) * 100, 1),
+            "message": (
+                f"{e['slot']} 按槽位比例预裁会裁掉原图约 "
+                f"{(e.get('crop_loss') or 0) * 100:.0f}% 的尺寸"
+                f"（居中裁切，每边约 {(e.get('crop_loss') or 0) * 50:.0f}%）；"
+                "如果是人物/主体，加入 image_framing.contain 改用完整图 + 底色留白"
+            ),
+        }
+        for e in image_log
+        if e.get("ok")
+        and e.get("framing") == "cover"
+        and e.get("slot") in portrait_slots
+        and (e.get("crop_loss") or 0) >= 0.05
+    ]
+    # 封面代言人：分辨率太低时给提示。文字/logo 的判断在 prepare 阶段做
+    # （top_edge + 来源标题 + 人名查询），这里不再用边缘密度二次判定——
+    # 树枝、纱幔这类复杂背景会把干净人像误报成"压字"。
+    cover_warnings: list[dict] = []
+    for slot_id in ("cover_hero_1", "cover_hero_2"):
+        source = (slot_sources or {}).get(slot_id)
+        if not source:
+            continue
+        p = Path(source)
+        if not p.exists():
+            continue
+        try:
+            with Image.open(p) as im:
+                w, h = im.size
+        except Exception:  # noqa: BLE001
+            continue
+        if min(w, h) < 900 or max(w, h) < 1400:
+            cover_warnings.append({
+                "slot": slot_id, "kind": "分辨率",
+                "message": f"{slot_id} 源图 {w}x{h} 偏小；封面人像建议短边≥900、长边≥1400",
+            })
     report.update(
         {
             "brand": (content.get("brand") or {}).get("name"),
@@ -272,6 +370,14 @@ def run_card(
             "card_html": str(card),
             "images": hrefs,
             "image_log": image_log,
+            "image_framing": {
+                "contain": sorted(contain_slots),
+                "people": sorted(portrait_slots),
+                "matte": matte,
+            },
+            "crop_warnings": crop_warnings,
+            "cover_warnings": cover_warnings,
+            "palette": palette_info,
             "slot_roles": {
                 s.id: {"label": s.label, "role": s.role, "required": s.required}
                 for s in slots
@@ -297,6 +403,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--brand", help="品牌名（默认取 content.brand.name）")
     ap.add_argument("--run-dir", help="指定输出目录，默认 runs/<品牌>_<时间戳>")
     ap.add_argument("--jpeg", action="store_true", help="额外导出 JPEG")
+    ap.add_argument(
+        "--contain-slots",
+        help="逗号分隔的槽位：完整图 + 底色留白，不按槽位比例裁内容（品牌素材人像用）",
+    )
+    ap.add_argument(
+        "--portrait-slots",
+        help="逗号分隔的人像槽位；没设 contain 且预裁损失大时报告会提醒",
+    )
+    ap.add_argument("--matte", help="contain 留白的底色，默认取 content.meta.colors.bg")
     args = ap.parse_args(argv)
 
     cfg = load_config()
@@ -305,7 +420,12 @@ def main(argv: list[str] | None = None) -> int:
     run_dir = Path(args.run_dir) if args.run_dir else new_run_dir(cfg, brand)
 
     slot_sources = load_content(args.images) if args.images else None
-    report = run_card(cfg, run_dir, content, slot_sources=slot_sources, export_jpeg=args.jpeg)
+    contain_slots = {s.strip() for s in (args.contain_slots or "").split(",") if s.strip()}
+    portrait_slots = {s.strip() for s in (args.portrait_slots or "").split(",") if s.strip()}
+    report = run_card(
+        cfg, run_dir, content, slot_sources=slot_sources, export_jpeg=args.jpeg,
+        contain_slots=contain_slots, portrait_slots=portrait_slots, matte=args.matte,
+    )
 
     print(f"卡片:  {report['card_html']}")
     print(f"页数:  {report['slides']} 页 -> {run_dir / 'output'}")
@@ -318,6 +438,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"   - 第{o['slide']}页 {o['where']} 超出 {o['over']}px ({o['axis']})")
     if report["ratio_drift"]:
         print(f"比例偏移: {report['ratio_drift']}")
+    if report.get("crop_warnings"):
+        print("裁切提醒:")
+        for w in report["crop_warnings"]:
+            print(f"   - {w['message']}")
     return 0
 
 

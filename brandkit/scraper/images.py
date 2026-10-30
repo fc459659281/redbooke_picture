@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import httpx
+from PIL import Image
 
 from ..config import Config
 
@@ -36,6 +37,19 @@ def _ext_of(url: str) -> str:
 def _dest_name(url: str, prefix: str = "pool") -> str:
     digest = hashlib.sha1(url.encode("utf-8")).hexdigest()[:12]
     return f"{prefix}_{digest}{_ext_of(url)}"
+
+
+def _measure(record: dict, path: Path) -> None:
+    """把下载后文件的真实像素写回记录。
+
+    搜索结果里的尺寸并不可靠：Bing 的 murl 根本没带尺寸，百度给的是原图尺寸
+    而我们从 replaceUrl 拿到的可能不是同一版。统一量一遍，比例/分辨率打分才有依据。
+    """
+    try:
+        with Image.open(path) as im:
+            record["w"], record["h"] = im.size
+    except Exception:  # noqa: BLE001 - 量不出来不影响后续降级
+        pass
 
 
 def download_images(
@@ -71,6 +85,7 @@ def download_images(
             record = {**entry, "local": None, "error": None}
             if dest.exists() and dest.stat().st_size > 1024:
                 record["local"] = str(dest)
+                _measure(record, dest)
                 out.append(record)
                 continue
             try:
@@ -80,6 +95,7 @@ def download_images(
                     raise ValueError(f"内容过小 {len(resp.content)}B")
                 dest.write_bytes(resp.content)
                 record["local"] = str(dest)
+                _measure(record, dest)
             except Exception as exc:
                 record["error"] = f"{type(exc).__name__}: {str(exc)[:120]}"
             out.append(record)

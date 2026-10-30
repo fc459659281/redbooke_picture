@@ -15,6 +15,9 @@ snot.py
 __pycache__/
 *.pyc
 
+# 工作台里改的配置（换模型等）：本机偏好，不入库
+config.local.yaml
+
 # 编辑器 / 工具配置
 .idea/
 .claude/

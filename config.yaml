@@ -55,7 +55,7 @@ scrape:
   page_timeout_ms: 45000
   use_tmall_jd: false      # v1 关闭
   nav_keywords:            # Phase 1 规则版导航定位；规则认不出的栏目由模型兜底（见 ai/nav_classify.py）
-    品牌故事: [品牌故事, 关于我们, 关于, about, brand, story, 品牌介绍]
+    品牌故事: [品牌故事, 品牌介绍, 故事, 关于我们, 关于, about, brand, story]
     品牌历程: [品牌历程, 发展历程, 品牌历史, 大事记, history, milestone]
     品牌荣誉: [品牌荣誉, 荣誉, 奖项, honor, award]
     # 很多官网不写"产品中心"，直接把品类名或系列名挂在一级导航里

@@ -11,8 +11,11 @@
 from __future__ import annotations
 
 import json
+import re
 
 from ..config import Config
+from ..assign import display_name
+from ..text import sanitize
 from .client import AIClient
 from .prompts import compose_prompt, repair_prompt
 from .sources import count_chars, validate_budgets, validate_sources
@@ -55,6 +58,26 @@ def _set_path(data: dict, path: str, value) -> bool:
 # 这些标题说明官网没给系列名，只是"产品中心"之类的栏目名——那种情况才让模型起标题
 GENERIC_HEADINGS = ("明星产品", "产品中心", "产品展示", "全部产品", "产品", "products", "全部")
 
+_YEAR_RE = re.compile(r"(?:1[89]\d{2}|20\d{2})")
+_YEAR_PLACEHOLDERS = {"", "—", "-", "——", "–", "暂无", "未知", "待定", "无", "n/a", "null", "none"}
+
+
+def normalize_timeline(payload: dict) -> dict:
+    """年份是时间轴的主语。模型找不到年份时会写 "—" 占位，画出来就是一排破折号。
+
+    这里把占位年份清空（节点和文字保留），模板遇到空年份就不画那行——
+    宁可这一页没有年份，也不要在成品上印一排 "—"。
+    返回值记进报告：哪几个节点没有可确证的年份。
+    """
+    timeline = payload.get("timeline") or {}
+    missing: list[dict] = []
+    for node in timeline.get("nodes") or []:
+        year = str(node.get("year") or "").strip()
+        if year.lower() in _YEAR_PLACEHOLDERS or not _YEAR_RE.search(year):
+            node["year"] = ""
+            missing.append({"title": str(node.get("title") or ""), "was": year})
+    return {"year_missing": missing}
+
 
 def merge_products(scraped_pages: list[dict], payload: dict) -> list[dict]:
     """产品页标题：**官网的系列名优先**，模型只做兜底。
@@ -73,7 +96,11 @@ def merge_products(scraped_pages: list[dict], payload: dict) -> list[dict]:
             candidate = (ai_pages[i].get("heading") or "").strip()
             if candidate and count_chars(candidate) <= 14:
                 heading = candidate
-        out.append({"heading": heading or "明星产品", "items": page.get("items") or []})
+        items = [
+            {**item, "name": display_name(item.get("name") or "")}
+            for item in (page.get("items") or [])
+        ]
+        out.append({"heading": heading or "明星产品", "items": items})
     return out
 
 
@@ -104,6 +131,8 @@ def compose(
     )
 
     allowed = {i: s["url"] for i, s in enumerate(sources)}
+    # 成品不用角括号「」（见 brandkit/text.py）：模型写出来的也算
+    payload = sanitize(payload)
     validation = validate_sources(payload, allowed, known_urls=set(allowed.values()))
 
     # 超字数的字段逐个回炉。带"超了多少"去重写，而不是缩字号。
@@ -129,12 +158,14 @@ def compose(
         })
 
     payload["products"] = {"pages": merge_products(scraped_pages, payload)}
+    timeline = normalize_timeline(payload)
     return {
         "payload": payload,
         "validation": validation.as_dict(),
         "over_budget": over,
         "repairs": repairs,
         "sources": sources,
+        "timeline": timeline,
     }
 
 

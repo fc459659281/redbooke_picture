@@ -305,6 +305,43 @@ def classify_nav(links: list[dict], keywords: dict) -> dict[str, str]:
     return result
 
 
+# 导航里既没有"品牌故事"也没有"品牌历程"时，用来找"关于/历史"页的形状。
+#
+# 娇韵诗中国官网就是这样：入口叫"信任Clarins的十大原因"，URL 是
+# article-jiazhiyulishi-284.html（价值与历史）——导航关键词一个都命中不了。
+# 结果发展历程页只能拿首页正文凑，"源自法国/服务与体验"配一排"—"当年份。
+# 那一页其实写着 1954 年创立、1985/2002/2024 三代双精华。
+HISTORY_URL_TOKENS = (
+    "about", "story", "history", "lishi", "jiazhi", "guanyu", "qiyuan",
+    "chuangshi", "jianshi", "pinpaigushi", "brand-story",
+)
+HISTORY_TEXT_TOKENS = ("故事", "历史", "历程", "关于", "认识", "传承", "大事记", "时光")
+
+
+def find_history_pages(links: list[dict], limit: int = 2) -> list[dict]:
+    """在首页链接里找"关于品牌/历史"的页面。
+
+    只看**同站链接**；URL 里的拼音/英文（jiazhiyulishi、about、story）或链接文字
+    （故事/历史/关于）命中即可——宁可多抓两页当素材，也不要让时间轴没有年份。
+    """
+    out: list[dict] = []
+    seen: set[str] = set()
+    for link in links:
+        if not link.get("same_site"):
+            continue
+        href = (link.get("href") or "").strip()
+        text = (link.get("text") or "").strip()
+        if not href or href in seen:
+            continue
+        low = href.lower()
+        if any(tok in low for tok in HISTORY_URL_TOKENS) or any(t in text for t in HISTORY_TEXT_TOKENS):
+            seen.add(href)
+            out.append(link)
+        if len(out) >= limit:
+            break
+    return out
+
+
 def _url_shape(url: str) -> str:
     """URL 的形状：主机 + path，数字段通配，query/fragment 丢掉。
 
@@ -393,6 +430,17 @@ def crawl_site(cfg: Config, site_url: str, *, max_pages: int = 6, nav_fallback=N
             result["pages"][role] = page
             if not page.ok:
                 result["errors"].append({"url": url, "error": page.error})
+
+        # 品牌故事/品牌历程一个都没认出来时，按 URL/链接文字的形状补抓"关于/历史"页。
+        # 时间轴的主语是年份；没有历史页，模型只能拿首页正文凑，年份写"—"。
+        if "品牌故事" not in semantic and "品牌历程" not in semantic:
+            for i, link in enumerate(find_history_pages(home.links, limit=2)):
+                role = ("品牌故事", "品牌历程")[i]
+                page = crawler.visit(link["href"])
+                result["pages"][role] = page
+                result["semantic"][role] = link["href"]
+                if not page.ok:
+                    result["errors"].append({"url": link["href"], "error": page.error})
 
         # 产品系列子页：产品总览页 + 各系列页，正好对应卡片的 1-3 页产品，
         # 而且系列名可以直接当页标题用（比"明星产品展示 (一)"有信息量）。

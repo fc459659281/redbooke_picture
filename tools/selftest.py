@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT))
 
 from brandkit import colors, layout  # noqa: E402
 from brandkit.assign import build_product_pages, image_key, is_junk_name  # noqa: E402
-from brandkit.config import load_config  # noqa: E402
+from brandkit.config import load_config, save_local_overrides  # noqa: E402
 from brandkit.pipeline import (  # noqa: E402
     apply_patch,
     load_content,
@@ -154,6 +154,105 @@ def test_elastic_render() -> None:
     print(f"  产出 {run_dir}（临时目录，跑完清理）")
 
 
+def test_palette() -> None:
+    """品牌配色：取色、调色、不覆盖人工配色。
+
+    背景永远一样这件事就是从这儿来的：`content.meta.colors` 一直是空，
+    所有品牌都落到 config 的谷雨绿。这里钉住三件事——
+    logo 上的确有颜色时要取得到、黑白字标不许瞎猜、调出来的底足够浅且主题字压得住。
+    """
+    import tempfile
+
+    from PIL import Image
+
+    from brandkit import palette
+
+    print("\n[品牌配色]")
+    with tempfile.TemporaryDirectory() as tmp:
+        red = Path(tmp) / "red.png"
+        Image.new("RGB", (60, 30), (200, 16, 46)).save(red)
+        got = palette.dominant_color(red)
+        check("红底 logo 取得到品牌色", bool(got) and palette.to_hex(got[0]) == "#C8102E",
+              str(got and palette.to_hex(got[0])))
+
+        gray = Path(tmp) / "gray.png"
+        Image.new("RGB", (60, 30), (30, 30, 30)).save(gray)
+        check("黑白字标取不出色（不瞎猜）", palette.dominant_color(gray) is None)
+
+    brand = (200, 16, 46)
+    pal = palette.refined(brand)
+    hb = colors._hls(brand)[0]
+    hbg = colors._hls(colors.parse_hex(pal["bg"]))[0]
+    hue_delta = min(abs(hb - hbg), 1 - abs(hb - hbg))
+    check("底色与品牌色同色相", hue_delta < 0.03, f"Δhue={hue_delta:.3f} bg={pal['bg']}")
+    check("底色足够浅（L≥0.90）", colors._hls(colors.parse_hex(pal["bg"]))[1] >= 0.90, pal["bg"])
+    ratio = palette.contrast_ratio(colors.parse_hex(pal["theme"]), colors.parse_hex(pal["bg"]))
+    check("主题字压得住底色（对比≥7:1）", ratio >= 7.0, f"{ratio:.1f}")
+
+    # logo 是黑白字标时，用模型兜底给的主色（这里不调模型，直接喂同一个入口）
+    blank = {"meta": {}}
+    logo = Path(__file__).parent.parent / "fixtures" / "sources" / "guyu" / "cover_logo.png"
+    info = palette.apply(blank, {"cover_logo": str(logo)}, brand_rgb=(45, 90, 39))
+    check("黑标 logo 走模型兜底", info["source"] == "model" and info["colors"].get("theme"),
+          str(info["source"]))
+    check("兜底色板同样写进 content.meta.colors",
+          (blank["meta"].get("colors") or {}).get("theme") == info["colors"]["theme"])
+
+    # 人工/模型给过的配色不被覆盖
+    content = {"meta": {"colors": {"theme": "#123456", "accent": "#234567", "bg": "#F0F0F0"}}}
+    info = palette.apply(content, {"cover_logo": str(logo)})
+    check("已有配色不被覆盖", info["source"] == "content"
+          and content["meta"]["colors"]["theme"] == "#123456", str(info["source"]))
+
+
+def test_long_product_labels() -> None:
+    """超长单品名不能把网格撑破。
+
+    官网单品名动辄二三十字（娇韵诗就是），而 .item-label 是 white-space: nowrap，
+    于是 `1fr` 轨道的 min-content 就是整行字的宽度：两列分别被撑到 420px，
+    整块网格向右推出页面（第二列直接消失在画布外），格宽变大又按 --product-ratio
+    把行高拉高，第二行再被页底裁掉。谷雨的短名字碰巧没触发，所以这个洞藏了很久。
+    现在靠 minmax(0, 1fr) + 两侧 min-width: 0 收住，这里用真实几何钉住它。
+    """
+    import shutil
+
+    print("\n[超长单品名]")
+    cfg = load_config()
+    long_name = "「双萃精华露」娇韵诗双萃焕活修护精华露50ml/75ml"
+    content = {
+        "brand": {"name": "测试牌", "cover_title": "每天认识一个品牌", "cover_label": "新锐黑马"},
+        "story": {"heading": "品牌大事件", "text": "一句话介绍。" * 12},
+        "timeline": {
+            "heading": "发展历程",
+            "nodes": [
+                {"year": "2020年", "title": "创立", "desc": "在杭州创立。" * 6, "image": None},
+                {"year": "2022年", "title": "扩张", "desc": "进入线下。" * 6, "image": None},
+                {"year": "2024年", "title": "出海", "desc": "进入东南亚。" * 6, "image": None},
+            ],
+        },
+        "products": {"pages": [{"heading": "精华系列", "items": [
+            {"name": long_name, "slot": f"product_{i:02d}"} for i in range(1, 5)
+        ]}]},
+        "meta": {"account_name": "品牌收藏夹", "colors": {"theme": "#1F3A5F", "accent": "#5B8DB8"}},
+    }
+    run_dir = cfg.path("runs", "_selftest_long")
+    shutil.rmtree(run_dir, ignore_errors=True)
+    try:
+        report = run_card(cfg, run_dir, content)
+        widths = sorted({r["w"] for s, r in report["slots"].items() if s.startswith("product_")})
+        check("长名字下产品格仍是 255 宽（网格没被撑破）", widths == [255], f"实得 {widths}")
+
+        from brandkit.render.shot import measure_text_fit, open_card
+
+        with open_card(Path(report["card_html"]), cfg) as page:
+            fit = next(f for f in measure_text_fit(page) if f["slide"] == 4)
+        check("长名字不越出页面左右缘", not fit["offpage"], str(fit["offpage"]))
+        check("长名字不把第二行顶出页底", not fit["clipped"], str(fit["clipped"]))
+        check("长名字两行放得下（不超过行数上限）", not fit["clamped"], str(fit["clamped"]))
+    finally:
+        shutil.rmtree(run_dir, ignore_errors=True)
+
+
 def test_junk_filter() -> None:
     """素材过滤。
 
@@ -259,6 +358,79 @@ def test_name_junk() -> None:
         check(f"判为占位名：{bad!r}", is_junk_name(bad) is True)
     for good in ("377淡斑精华液", "X肽面霜", "光甘草定美白精华露", "KanS 377", "A"):
         check(f"判为真名：{good!r}", is_junk_name(good) is False)
+
+
+def test_display_name() -> None:
+    """营销标签要从单品名里去掉，产品名不能被误伤，角括号不能进成品。
+
+    娇韵诗官网的卡片名是「【全新上市】「油皮双萃」娇韵诗双萃焕活修护精华-轻盈版」：
+    产品位只有两行，最前面的"全新上市"纯占位置，还会把产品昵称挤出第一行。
+    角括号本身也不上卡片——它们在官网是"引用标题"的写法，和这套版式不搭。
+    """
+    from brandkit.assign import display_name
+    from brandkit.text import sanitize, strip_corner_brackets
+
+    print("\n[单品名去营销词]")
+    cases = [
+        ("【全新上市】「油皮双萃」娇韵诗双萃焕活修护精华-轻盈版",
+         "油皮双萃娇韵诗双萃焕活修护精华-轻盈版"),
+        ("全新第九代「黄金双萃」双萃焕活修护精华", "第九代黄金双萃双萃焕活修护精华"),
+        ("新品上市「小黑瓶」兰蔻精华", "小黑瓶兰蔻精华"),
+        ("第九代「黄金御龄官配」娇韵诗黄金双萃精华全新双萃眼部焕亮精华",
+         "第九代黄金御龄官配娇韵诗黄金双萃精华双萃眼部焕亮精华"),
+        # 方头括号是昵称标签，不是状态词——原样保留（只删角括号）
+        ("【白月光精华】娇韵诗至臻凝时焕白精华", "【白月光精华】娇韵诗至臻凝时焕白精华"),
+        ("「弹簧霜」娇韵诗焕颜弹力紧塑面霜/晚霜50ml", "弹簧霜娇韵诗焕颜弹力紧塑面霜/晚霜50ml"),
+    ]
+    for raw, want in cases:
+        got = display_name(raw)
+        check(f"{raw[:14]}…", got == want, f"实得 {got}")
+    check("清完为空时退回原名", display_name("【新品】【限量】") == "【新品】【限量】")
+    check("幂等", all(display_name(display_name(raw)) == display_name(raw) for raw, _ in cases))
+
+    print("\n[角括号]" )
+    check("「」『』都去掉、字保留", strip_corner_brackets("「油皮」『双萃』精华") == "油皮双萃精华")
+    nested = {"a": ["「x」", {"b": "『y』z"}], "n": 3}
+    check("递归清洗 content", sanitize(nested) == {"a": ["x", {"b": "yz"}], "n": 3}, str(sanitize(nested)))
+    check("不含角括号的文本原样返回", strip_corner_brackets("普通产品名 100ml") == "普通产品名 100ml")
+
+
+def test_timeline_years() -> None:
+    """时间轴不能印一排"—"。
+
+    娇韵诗的"发展历程"页配了三个"—"：抓取时没认出来的历史页，模型拿首页正文
+    凑了三个栏目介绍，年份无从谈起只好写占位符。两处兜底：抓取补历史页，
+    以及这里的年份清洗（占位符清空、模板就不画那一行）。
+    """
+    from brandkit.ai.compose import normalize_timeline
+    from brandkit.scraper.site import find_history_pages
+
+    print("\n[时间轴年份]")
+    payload = {"timeline": {"nodes": [
+        {"year": "1954年", "title": "创立"},
+        {"year": "—", "title": "占位"},
+        {"year": "", "title": "空"},
+        {"year": "未知", "title": "未知"},
+        {"year": "2019-2021年", "title": "区间"},
+    ]}}
+    info = normalize_timeline(payload)
+    years = [n["year"] for n in payload["timeline"]["nodes"]]
+    check("占位年份被清空、真实年份保留", years == ["1954年", "", "", "", "2019-2021年"], str(years))
+    check("被清空的节点记进报告", [m["title"] for m in info["year_missing"]] == ["占位", "空", "未知"],
+          str(info))
+
+    links = [
+        {"href": "https://www.clarins.com.cn/hot/", "text": "明星系列", "same_site": True},
+        {"href": "https://www.clarins.com.cn/article-jiazhiyulishi-284.html",
+         "text": "信任Clarins的十大原因", "same_site": True},
+        {"href": "https://www.clarins.com.cn/about", "text": "关于我们", "same_site": True},
+        {"href": "https://other.com/history", "text": "历史", "same_site": False},
+    ]
+    got = find_history_pages(links, limit=2)
+    check("按 URL 拼音找回历史页", [g["text"] for g in got] == ["信任Clarins的十大原因", "关于我们"],
+          str([g["text"] for g in got]))
+    check("外链不算", all(g["same_site"] for g in got))
+    check("limit 生效", len(find_history_pages(links, limit=1)) == 1)
 
 
 def test_series_discovery() -> None:
@@ -408,7 +580,8 @@ def test_strict_slots() -> None:
     product_shot = {"name": "蓝铜肽水泡组", "alt": "", "src": "https://x/a.png",
                     "local": "runs/x/images/pool/a.png", "w": 500, "h": 820}
     person = {"name": "韩束 全球代言人", "alt": "韩束 全球代言人", "src": "https://x/b.jpg",
-              "local": "runs/x/images/pool/b.jpg", "w": 500, "h": 900}
+              "local": "runs/x/images/pool/b.jpg", "w": 1200, "h": 1800,
+              "from_site": "韩束 全球代言人 写真", "top_edge": 5.0}
 
     check("比例好但不是人的图命中不了 want", want_hit(hero, product_shot) is None)
     check("代言人图命中 want", want_hit(hero, person) == "代言")
@@ -518,6 +691,90 @@ def test_top_edge() -> None:
         check("读不出来的路径返回 None", _top_edge(tmp / "nope.png") is None)
 
 
+def test_config_local_override() -> None:
+    """工作台换模型写 config.local.yaml，再叠回 config.yaml 上。"""
+    import tempfile
+
+    print("\n[本地配置覆盖]")
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        (root / "config.yaml").write_text(
+            "ai:\n  model: base/model\n  vision_matcher: true\n  timeout: 5\n"
+            "copy_budget:\n  story_text: [100, 140]\n",
+            encoding="utf-8",
+        )
+        cfg = load_config(root / "config.yaml")
+        check("没有 config.local.yaml 时读基础值", cfg.ai.model == "base/model")
+
+        save_local_overrides(cfg, {"ai": {"model": "new/model"}})
+        cfg2 = load_config(root / "config.yaml")
+        check("local 覆盖生效", cfg2.ai.model == "new/model", cfg2.ai.model)
+        check("没覆盖的键保留", int(cfg2.ai.timeout) == 5 and cfg2.ai.vision_matcher is True)
+        check("嵌套列表原样保留", cfg2.copy_budget.story_text == [100, 140])
+
+        # 第二次保存只写 vision_matcher，不能把上一次的 model 丢掉
+        save_local_overrides(cfg2, {"ai": {"vision_matcher": False}})
+        cfg3 = load_config(root / "config.yaml")
+        check("二次保存是合并而不是替换",
+              cfg3.ai.model == "new/model" and cfg3.ai.vision_matcher is False,
+              f"model={cfg3.ai.model} vision={cfg3.ai.vision_matcher}")
+
+
+def test_contain_framing() -> None:
+    """品牌素材人像：完整图 + 底色留白，不能按槽位比例把头顶裁掉。"""
+    import tempfile
+
+    from PIL import Image, ImageDraw
+
+    from brandkit.imageops import prepare_slot_image
+
+    print("\n[人像留白]")
+    slot = next(s for s in build_slots(1) if s.id == "product_01")
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        src = tmp / "tall.jpg"
+        im = Image.new("RGB", (300, 600), (40, 110, 200))
+        ImageDraw.Draw(im).rectangle((0, 0, 300, 40), fill=(220, 30, 30))
+        im.save(src, quality=95)
+
+        contain = prepare_slot_image(
+            src, tmp / "contain", slot, scale=2, framing="contain", matte="#F2EEE6"
+        )
+        cover = prepare_slot_image(src, tmp / "cover", slot, scale=2, framing="cover")
+        with Image.open(contain) as a, Image.open(cover) as b:
+            check("contain 输出等于槽位 2x 尺寸", a.size == (510, 586), str(a.size))
+            corner = a.getpixel((5, 5))[:3]
+            check("contain 两侧填卡片底色",
+                  all(abs(corner[i] - v) <= 3 for i, v in enumerate((242, 238, 230))),
+                  str(corner))
+            top = a.getpixel((255, 10))
+            check("contain 保留原图顶部（红条还在）", top[0] > 150 and top[2] < 100, str(top))
+            cover_top = b.getpixel((255, 10))
+            check("cover 会裁掉原图顶部（红条没了）", cover_top[0] < 150, str(cover_top))
+
+
+def test_cover_quality_gate() -> None:
+    """代言人槽：高清、无字、不裁掉太多；不达标不自动采纳。"""
+    from brandkit.assign import SLOT_HINTS, _prefer_clean_ok
+    from brandkit.slots import build_slots
+
+    print("\n[代言人高清无字门槛]")
+    slot = next(s for s in build_slots(1) if s.id == "cover_hero_1")
+    hints = SLOT_HINTS["cover_hero_1"]
+    base = {"w": 1200, "h": 1800, "from_site": "刘浩存 写真 高清", "top_edge": 5.0}
+    check("高清 + 无字 -> 通过", _prefer_clean_ok(base, slot, hints))
+    check("官宣海报标题 -> 拒绝",
+          not _prefer_clean_ok({**base, "from_site": "韩束官宣全球代言人"}, slot, hints))
+    check("低分辨率 -> 拒绝",
+          not _prefer_clean_ok({**base, "w": 800, "h": 1200}, slot, hints))
+    check("正方形裁掉太多 -> 拒绝",
+          not _prefer_clean_ok({**base, "w": 1800, "h": 1800}, slot, hints))
+    check("顶部压字且标题不像写真 -> 拒绝",
+          not _prefer_clean_ok({**base, "from_site": "韩束活动图", "top_edge": 30}, slot, hints))
+    check("紧凑人像边缘高但标题像写真 -> 放行",
+          _prefer_clean_ok({**base, "top_edge": 20}, slot, hints))
+
+
 def main() -> int:
     print("=" * 60)
     print("自检")
@@ -529,16 +786,23 @@ def main() -> int:
     test_run_name_split()
     test_content_patch()
     test_name_junk()
+    test_display_name()
+    test_timeline_years()
     test_series_discovery()
     test_nav_keywords()
     test_product_pagination()
     test_rel_for_web()
     test_image_key()
     test_strict_slots()
+    test_cover_quality_gate()
     test_picture_fingerprint()
     test_top_edge()
+    test_config_local_override()
+    test_contain_framing()
+    test_palette()
     try:
         test_elastic_render()
+        test_long_product_labels()
     finally:
         # 自检不该在 runs/ 里留垃圾
         import shutil

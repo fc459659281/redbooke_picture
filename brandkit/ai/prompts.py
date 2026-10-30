@@ -131,7 +131,9 @@ def compose_prompt(
 - 数字类信息（营收、规模、市占率、时间）必须有正文明确写出，没有就别写；
   数字类事实要标 "numeric": true，且**至少要两个不同来源编号**，只有一个就别写进成品
 - facts 数组最多 10 条，只留最重要的
-- 时间轴只保留能确证的年份与事件，**最多 4 个节点**；确证不了就少写（3 个也行）
+- 时间轴只保留**正文里明确写出年份**的事件，最多 4 个节点；确证不了就少写（3 个也行）。
+  year 必须是 "1954年" 这样的真实年份，**不许写 "—"、"未知"、"暂无"、"—年" 或空字符串**；
+  正文里没有年份的事件，宁可不要放进时间轴，也不要编一个年份或占位符
 - 产品页标题用官网的系列名，最多 4 个字
 
 输出要紧凑——只输出 JSON，不要任何解释、不要重复正文原文。
@@ -173,6 +175,22 @@ def repair_prompt(field: str, current: str, limit: int, budget_note: str) -> lis
 - {BANNED_STYLE.splitlines()[0]}
 
 输出 JSON：{{"text": "改写后的文字"}}"""
+    return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+
+
+def brand_color_prompt(brand: str) -> list[dict]:
+    """品牌主色的模型兜底：logo 是黑白字标、素材里取不出色相时才问。"""
+    system = "你在整理品牌视觉资料。只输出 JSON，不要任何解释。"
+    user = f"""品牌：{brand}
+
+这个品牌官方视觉里最有辨识度的主色（logo、主视觉里反复出现的那一个）。
+
+要求：
+- 只在**确实知道**这个品牌时回答，颜色必须是它官方主视觉真的在用的色，不是"品类常见的颜色"
+- 不确定就让 color 为 null —— 猜错会直接把整份图文的底色带偏
+- 只给一个颜色，格式 #RRGGBB
+
+输出 JSON：{{"color": "#RRGGBB 或 null", "confidence": "high|low"}}"""
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
 

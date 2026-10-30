@@ -15,14 +15,17 @@ import json
 from pathlib import Path
 
 from . import compliance
+from .ai.brand_color import ask as ask_brand_color
 from .ai.client import AIClient, AIError, InsufficientCredits
 from .ai.compose import compose, to_content
 from .ai.copy_pack import make_copy_pack, save_markdown
 from .ai.nav_classify import classify_nav as nav_classify
 from .ai.product_match import match_products
 from .config import Config
+from .palette import apply as apply_palette
 from .pipeline import run_card
 from .prepare import prepare_from_site, slot_sources_from_plan
+from .text import sanitize
 
 
 def _write(path: Path, data) -> Path:
@@ -105,13 +108,35 @@ def stage_compose(
         f"{usage['cost_usd']} USD")
 
     payload = result["payload"]
-    content = to_content(payload, plan)
+    # 角括号从最终 content 里统一去掉（含 plan 里带过来的品牌名/系列名），见 brandkit/text.py
+    content = sanitize(to_content(payload, plan))
+
+    # 品牌配色：官网 logo 有颜色就取它的主色；logo 是黑白字标时素材里没有色相，
+    # 才问一次模型要品牌常用色。两者都拿不到就留给 render 阶段回退到 config 兜底。
+    # 写进 content.json，人工改色时以文件里的为准。
+    sources = slot_sources_from_plan(plan, cfg, run_dir)
+    palette_info = apply_palette(content, sources)
+    brand_name = brand_hint or (plan.get("brand") or {}).get("name") or ""
+    if palette_info["source"] == "fallback" and brand_name:
+        try:
+            client = AIClient.from_config(cfg, log_path=run_dir / "ai_calls.jsonl")
+            try:
+                picked = ask_brand_color(client, brand_name)
+            finally:
+                client.close()
+            if picked:
+                palette_info = apply_palette(content, sources, brand_rgb=picked[0])
+                palette_info["model_reply"] = picked[1]
+        except (AIError, InsufficientCredits) as exc:
+            palette_info["model_error"] = str(exc)[:120]
 
     _write(run_dir / "ai_compose.json", {
         "payload": payload,
         "validation": result["validation"],
         "over_budget": [{k: v for k, v in o.items() if k != "text"} for o in result["over_budget"]],
         "repairs": result["repairs"],
+        "palette": palette_info,
+        "timeline": result.get("timeline"),
         "usage": usage,
     })
     _write(run_dir / "facts.json", {
@@ -162,9 +187,19 @@ def stage_refine(cfg: Config, run_dir: Path, content: dict) -> dict:
 
 # --- 阶段 4 ---
 def stage_render(cfg: Config, run_dir: Path, content: dict, *, export_jpeg=None) -> dict:
-    plan = _read(run_dir / "plan.json")
+    plan = _read(run_dir / "plan.json") or {}
     sources = slot_sources_from_plan(plan, cfg, run_dir)
-    report = run_card(cfg, run_dir, content, slot_sources=sources, export_jpeg=export_jpeg)
+    # 品牌素材人像的"完整图 + 底色留白"写在 plan 里，工作台重渲染也必须沿用；
+    # 只把留白烘进源图会在下一次 run_card 按比例重裁时静默失效。
+    framing = plan.get("image_framing") or {}
+    report = run_card(
+        cfg, run_dir, content,
+        slot_sources=sources,
+        export_jpeg=export_jpeg,
+        contain_slots=set(framing.get("contain") or []),
+        portrait_slots=set(framing.get("people") or []),
+        matte=framing.get("matte"),
+    )
 
     # 发布文案
     products = [it.get("name") for p in ((content.get("products") or {}).get("pages")) or []
